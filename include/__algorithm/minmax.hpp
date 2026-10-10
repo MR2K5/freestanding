@@ -6,7 +6,6 @@
 #include <__ranges/result_types.hpp>
 #include <__functional/core.hpp>
 #include <initializer_list>
-#include <span>
 
 namespace std {
 
