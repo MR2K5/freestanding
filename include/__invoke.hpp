@@ -30,13 +30,13 @@ template<class F, class... As>
 using invoke_result_t = decltype(__builtin_invoke(declval<F>(), declval<As>()...));
 
 template<class F, class... As>
-invoke_result_t<F, As...> invoke(F&& f, As&&... as) noexcept(is_nothrow_invocable_v<F, As...>)
+constexpr invoke_result_t<F, As...> invoke(F&& f, As&&... as) noexcept(is_nothrow_invocable_v<F, As...>)
     requires is_invocable_v<F, As...> {
     return __builtin_invoke(FWD(f), FWD(as)...);
 }
 
 template<class R, class F, class... As>
-R invoke_r(F&& f, As&&... as) noexcept(is_nothrow_invocable_r_v<R, F, As...>)
+constexpr R invoke_r(F&& f, As&&... as) noexcept(is_nothrow_invocable_r_v<R, F, As...>)
     requires is_invocable_r_v<R, F, As...> {
     static_assert(
         !__reference_converts_from_temporary(R, decltype(__builtin_invoke(FWD(f), FWD(as)...)))

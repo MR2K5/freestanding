@@ -691,6 +691,8 @@ constexpr shared_ptr<T> allocate_shared(A const& a, Args&&... args) {
     return shared_ptr<T>(p2->get_ptr(), p2, true_type());
 }
 
+// TODO shared_ptr array forms
+
 template<class T, class AllocToT> struct __sp_array_control: __shared_ptr_control_base {
 
     using TAtr = allocator_traits<AllocToT>;
