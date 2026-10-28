@@ -249,7 +249,8 @@ concept __simple_allocator = requires(Alloc alloc, size_t n) {
     { alloc.deallocate(alloc.allocate(n), n) };
 } && copy_constructible<Alloc> && equality_comparable<Alloc>;
 
-#ifdef _STD_HAS_HEAP
+[[gnu::error("std::allocator cannot be called at runtime when heap is not enabled")]] void
+__error_no_runtime_heap_for_allocator();
 
 template<class T> class allocator {
 public:
@@ -265,14 +266,22 @@ public:
     constexpr allocator& operator=(allocator const&) = default;
 
     constexpr T* allocate(size_t n) {
+#if _STD_HAS_HEAP == 0
+        if !consteval { __error_no_runtime_heap_for_allocator(); }
+#endif
         if (numeric_limits<size_t>::max() / sizeof(T) < n) _THROW(std::bad_array_new_length());
         if constexpr (alignof(T) <= alignof(std::max_align_t))
             return static_cast<T*>(__builtin_operator_new(n));
         else
             return static_cast<T*>(__builtin_operator_new(n, std::align_val_t(alignof(T))));
     }
-    constexpr allocation_result<T*> allocate_at_least(size_t n) { return {.ptr = allocate(n), .count = n}; }
+    constexpr allocation_result<T*> allocate_at_least(size_t n) {
+        return {.ptr = allocate(n), .count = n};
+    }
     constexpr void deallocate(T* p, size_t n) {
+#if _STD_HAS_HEAP == 0
+        if !consteval { __error_no_runtime_heap_for_allocator(); }
+#endif
         if constexpr (alignof(T) <= alignof(std::max_align_t))
             __builtin_operator_delete(p, n);
         else
@@ -284,15 +293,6 @@ template<class T, class U>
 constexpr bool operator==(allocator<T> const&, allocator<U> const&) noexcept {
     return true;
 };
-
-#else
-
-template<class T> class allocator {
-public:
-    static_assert(false, "Allocator is not enabled when the heap is not in use");
-};
-
-#endif
 
 template<class T, class Alloc, class... As>
 requires(!__is_specialization_of_v<pair, remove_cv_t<T>>)

@@ -371,9 +371,9 @@ inline constexpr struct __fill_fn {
     template<class O, sentinel_for<O> S, class T = iter_value_t<O>>
     requires output_iterator<O, T const&>
     static constexpr O operator()(O first, S last, T const& value) {
-        if constexpr (
-            contiguous_iterator<O> && sized_sentinel_for<O, S> && is_arithmetic_v<iter_value_t<O>>
-        ) {
+        if constexpr (contiguous_iterator<O> && sized_sentinel_for<O, S> && requires {
+                          requires is_arithmetic_v<iter_value_t<O>>;
+                      }) {
             if (value == 0) {
                 std::memset(std::to_address(first, 0, sizeof(iter_value_t<O>) * last - first));
                 return first + (last - first);
@@ -395,7 +395,10 @@ inline constexpr struct __fill_n_fn {
     template<class O, class T = iter_value_t<O>> requires output_iterator<O, T const&>
     static constexpr O operator()(O first, iter_difference_t<O> n, T const& value) {
         if !consteval {
-            if constexpr (contiguous_iterator<O> && is_arithmetic_v<iter_value_t<O>>) {
+            if constexpr (requires {
+                              requires contiguous_iterator<O>;
+                              requires is_arithmetic_v<iter_value_t<O>>;
+                          }) {
                 if (value == 0 || sizeof(iter_value_t<O>) == 1) {
                     __builtin_memset(
                         std::to_address(first), value, size_t(n) * sizeof(iter_value_t<O>)

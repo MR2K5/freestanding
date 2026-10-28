@@ -1,15 +1,51 @@
 #include <__config.hpp>
 #include <atomic>
 #include <cstdlib>
+#include <cxxabi.h>
 #include <exception>
+#include <string_view>
 
 namespace std {
 
 exception::~exception()         = default;
 bad_exception::~bad_exception() = default;
 
+// TODO we print uncaught, but terminate may result due to a problem in the unwinder
+[[noreturn]] static void __default_terminate() {
+    __debug_print("std::terminate() called");
+#if _STD_HAS_EH
+#  if defined(__arm__)
+    auto* exc = abi::__cxa_globals.caught_exceptions;
+    if (exc) {
+        bool native = std::string_view(exc->ucb.exception_class, 8) == string_view("FREEC++", 8);
+        if (native) {
+            __debug_print(": uncaught exception of type ");
+            __debug_print(exc->exceptionType->name());
+
+            // If derived from std::exception, print what();
+            auto const* catch_type = &typeid(std::exception);
+            void* ptr              = exc->exception;
+            if (catch_type->__can_catch(exc->exceptionType, false, ptr)) {
+                // ptr is updated
+                __debug_print(": ");
+                __debug_print(static_cast<std::exception const*>(ptr)->what());
+            }
+
+        } else {
+            __debug_print(": uncaught foreign exception");
+        }
+    }
+#  else
+    // TODO handle exceptions for itanium abi
+#  endif
+#endif
+
+    __debug_print("\n");
+    std::abort();
+}
+
 // TODO Should we pass a message?
-constinit static std::atomic<terminate_handler> handler_ = std::abort;
+constinit static std::atomic<terminate_handler> handler_ = __default_terminate;
 
 void __terminate(terminate_handler h) noexcept {
     _TRY {

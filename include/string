@@ -10,6 +10,7 @@
 #include <__ranges/core.hpp>
 #include <__ranges/subrange.hpp>
 #include <__string/char_traits.hpp>
+#include <__string/stringfwd.hpp>
 #include <bit>
 #include <cassert>
 #include <concepts>
@@ -39,7 +40,7 @@ inline constexpr bool __may_alias_v =
     (std::same_as<std::remove_cv_t<T>, char> || std::same_as<std::remove_cv_t<T>, unsigned char>
      || std::same_as<std::remove_cv_t<T>, std::byte>);
 
-template<class Ch, class Tr = char_traits<Ch>, class Allocator = allocator<Ch>> class basic_string {
+template<class Ch, class Tr, class Allocator> class basic_string {
     static_assert(is_same_v<typename Tr::char_type, Ch>);
     static_assert(is_same_v<typename Allocator::value_type, Ch>);
     static_assert(
@@ -1210,6 +1211,12 @@ public:
     constexpr bool contains(Ch x) const noexcept { return view_type(*this).contains(x); }
     constexpr bool contains(Ch const* x) const { return view_type(*this).contains(x); }
 
+    // Make this public so std::format can write to [size(), capacity()) directly
+    constexpr void __format_set_size_direct(size_type new_size) noexcept {
+        __set_size(new_size);
+        __set_null();
+    }
+
 private:
     static constexpr size_t short_bytes       = sizeof(pointer) + 2 * sizeof(size_type);
     static constexpr size_t short_capacity    = short_bytes / sizeof(Ch) - 1;  // Null byte
@@ -1281,9 +1288,11 @@ private:
         assert(nw <= short_capacity);
         store.short_[short_capacity] = short_capacity - nw;
     }
+
     constexpr void __set_size(size_type nw) noexcept {
         __is_short() ? __set_short_size(nw) : __set_long_size(nw);
     }
+
     constexpr void __set_long_cap(size_type nw) noexcept {
         assert(!__is_short());
         assert((nw & long_flag_mask) == 0);
@@ -1387,12 +1396,6 @@ basic_string(
     basic_string_view<Ch, Tr>, typename allocator_traits<Allocator>::size_type,
     typename allocator_traits<Allocator>::size_type, Allocator const& = Allocator()
 ) -> basic_string<Ch, Tr, Allocator>;
-
-using string    = basic_string<char>;
-using u8string  = basic_string<char8_t>;
-using u16string = basic_string<char16_t>;
-using u32string = basic_string<char32_t>;
-using wstring   = basic_string<wchar_t>;
 
 template<class charT, class traits, class Allocator>
 constexpr void swap(
@@ -1593,6 +1596,9 @@ constexpr __sv_comp_cat<traits>
 operator<=>(basic_string<charT, traits, Allocator> const& lhs, charT const* rhs) {
     return lhs.subview() <=> rhs;
 }
+
+constexpr __string_except_base::__string_except_base(string const& s) noexcept
+    : std::__string_except_base(s.data()) {}
 
 inline namespace literals {
 inline namespace string_literals {

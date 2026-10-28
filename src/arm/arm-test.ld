@@ -143,4 +143,9 @@ SECTIONS
         . = ALIGN(8);
         __stack_top = .;
     } > RAM
+
+/* Debug sections */
+
+
 }
+

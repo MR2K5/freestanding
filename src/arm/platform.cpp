@@ -3,6 +3,13 @@
 #include <cstdlib>
 #include <cxxabi.h>
 
+// TODO detect / build for semihosting
+extern "C" void __debug_print(char const* s) noexcept {
+    register auto r0 asm("r0") = 0x04;
+    register auto r1 asm("r1") = s;
+    asm volatile("bkpt 0xAB" : : "r"(r0), "r"(r1));
+}
+
 extern "C" int __cxxabiv1::__cxa_guard_acquire(int* p) noexcept {
     std::atomic_ref g(*p);
 
@@ -84,4 +91,11 @@ void __aeabi_memclr8(void* dest, size_t n) {
     memset(dest, 0, n);
 }
 
+
+
 }  // extern "C"
+
+void std::__cpu_atomic_wait(void const volatile*, void const*, size_t) {
+    // TODO implement cpu specific atomic waiting
+}
+void std::__cpu_atomic_wake(void const volatile*, size_t, bool) {}

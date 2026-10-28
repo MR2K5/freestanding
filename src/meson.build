@@ -6,6 +6,8 @@ std_src = files(
     'cstring.cpp',
     'exception.cpp',
     'new.cpp',
+    'format.cpp',
+    'common_abi.cpp'
 )
 
 fs = import('fs')

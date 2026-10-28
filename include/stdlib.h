@@ -51,13 +51,16 @@ calloc(size_t nmemb, size_t size);
 [[gnu::nothrow, gnu::malloc, gnu::alloc_size(1), nodiscard]] void* malloc(size_t size);
 [[gnu::nothrow, gnu::alloc_size(2), nodiscard]] void* realloc(void* ptr, size_t size);
 
-[[clang::callback(comp, -1, -1)]] void
+[[clang::callback(comp, __, __)]] void
 qsort(void* ptr, size_t count, size_t size, int (*comp)(void const*, void const*));
 
-[[clang::callback(comp, -1, -1)]] void* bsearch(
+[[clang::callback(comp, __, __)]] void* bsearch(
     void const* key, void const* ptr, size_t count, size_t size,
     int (*comp)(void const*, void const*)
 );
+
+// Non-standard debug printing
+[[gnu::nothrow]] void __debug_print(char const* s);
 
 #define alloca(n)                __builtin_alloca(n)
 #define aligned_alloca(align, n) __builtin_alloca_with_align(n, align)

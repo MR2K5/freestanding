@@ -19,6 +19,8 @@ using ::quick_exit;
 using ::bsearch;
 using ::qsort;
 
+using ::__debug_print;
+
 constexpr int abs(int j) {
     return j < 0 ? -j : j;
 }

@@ -13,9 +13,13 @@
                 "target create ${workspaceFolder}/build-armv7/main",
                 "gdb-remote localhost:1234",
             ],
+            "initCommands": [
+                "settings set target.process.thread.step-avoid-regexp \"\""
+            ],
             "postRunCommands": [
                 "register read pc sp"
-            ]
+            ],
+            "stopOnEntry": true
         }
     ]
 }

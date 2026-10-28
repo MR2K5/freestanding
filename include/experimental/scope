@@ -98,6 +98,7 @@ public:
     scope_exit(scope_exit const&)     = delete;
     void operator=(scope_exit const&) = delete;
 
+#if _STL_HAS_EH
     template<class Fn>
     requires(!is_same_v<remove_cvref_t<Fn>, scope_exit> && is_constructible_v<EF, Fn>)
     constexpr explicit scope_exit(
@@ -109,6 +110,15 @@ public:
         fn();
         throw;
     }
+#else
+    template<class Fn>
+    requires(!is_same_v<remove_cvref_t<Fn>, scope_exit> && is_constructible_v<EF, Fn>)
+    constexpr explicit scope_exit(
+        Fn&& fn
+    ) noexcept(is_nothrow_constructible_v<EF, Fn> || is_nothrow_constructible_v<EF, Fn&>)
+        : func_(__detail::forward_if_noexcept<EF, Fn, is_lvalue_reference_v<Fn>>(fn)),
+          active_(true) {}
+#endif
 
     constexpr scope_exit(scope_exit&& o) noexcept(
         is_nothrow_move_constructible_v<EF> || is_nothrow_copy_constructible_v<EF>

@@ -4,11 +4,12 @@
 #include <__iterator/adaptors.hpp>
 #include <__ranges/core.hpp>
 #include <__string/char_traits.hpp>
+#include <__string/stringfwd.hpp>
 #include <stdexcept>
 
 namespace std {
 
-template<class charT, class traits = char_traits<charT>> class basic_string_view {
+template<class charT, class traits> class basic_string_view {
 public:
     // Types
     using traits_type            = traits;
@@ -90,7 +91,7 @@ public:
 
 #if _STD_HAS_EH
     constexpr const_reference at(size_type pos) const {
-        if (pos >= size_) { throw std::out_of_range("basic_string_view::at: index out of range"); }
+        if (pos >= size_) { _THROW(std::out_of_range("basic_string_view::at: index out of range")); }
         return data_[pos];
     }
 #else
@@ -128,14 +129,14 @@ public:
 
 #if _STD_HAS_EH
     constexpr size_type copy(charT* s, size_type n, size_type pos = 0) const {
-        if (pos > size_) { throw std::out_of_range("basic_string_view::copy: pos > size()"); }
+        if (pos > size_) { _THROW(std::out_of_range("basic_string_view::copy: pos > size()")); }
         size_type const rlen = (n < size_ - pos) ? n : (size_ - pos);
         traits::copy(s, data_ + pos, rlen);
         return rlen;
     }
 
     constexpr basic_string_view substr(size_type pos = 0, size_type n = npos) const {
-        if (pos > size_) { throw std::out_of_range("basic_string_view::substr: pos > size()"); }
+        if (pos > size_) { _THROW(std::out_of_range("basic_string_view::substr: pos > size()")); }
         size_type const rlen = (n < size_ - pos) ? n : (size_ - pos);
         return basic_string_view(data_ + pos, rlen);
     }
@@ -423,11 +424,6 @@ constexpr typename __sv_comp_cat<traits>::type operator<=>(
 // Typedef names
 // =============================================================================
 
-using string_view    = basic_string_view<char>;
-using u8string_view  = basic_string_view<char8_t>;
-using u16string_view = basic_string_view<char16_t>;
-using u32string_view = basic_string_view<char32_t>;
-using wstring_view   = basic_string_view<wchar_t>;
 
 // =============================================================================
 // 27.3.6 Hash support

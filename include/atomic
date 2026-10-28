@@ -48,7 +48,7 @@ template<class T> constexpr bool __atomic_bitwise_eq(T x, T y) noexcept {
     }
 }
 
-void __cpu_atomic_wait(void const volatile* addr, size_t size);
+void __cpu_atomic_wait(void const volatile* addr, void const* old, size_t size);
 void __cpu_atomic_wake(void const volatile* addr, size_t size, bool all);
 
 // TODO e.g. low power states?
@@ -57,7 +57,7 @@ template<class T> void __atomic_wait(T const volatile* p, T old, memory_order o)
         T val;
         __atomic_load(p, &val, __get_order(o));
         if (!__atomic_bitwise_eq(val, old)) return;
-        __cpu_atomic_wait(p, sizeof(T));
+        __cpu_atomic_wait(p, std::addressof(old), sizeof(T));
     }
 }
 template<class T> constexpr void __atomic_wait(T const* p, T old, memory_order o) noexcept {
@@ -68,16 +68,16 @@ template<class T> constexpr void __atomic_wait(T const* p, T old, memory_order o
             T val;
             __atomic_load(p, &val, __get_order(o));
             if (!__atomic_bitwise_eq(val, old)) return;
-            __cpu_atomic_wait(p, sizeof(T));
+            if !consteval { __cpu_atomic_wait(p, std::addressof(old), sizeof(T)); }
         }
     }
 }
 
-template<bool, class T> void __atomic_notify(T volatile* p) noexcept {
-    __cpu_atomic_wake(p, sizeof(T), true);
+template<bool All, class T> void __atomic_notify(T volatile* p) noexcept {
+    __cpu_atomic_wake(p, sizeof(T), All);
 }
-template<bool, class T> constexpr void __atomic_notify(T* p) noexcept {
-    __cpu_atomic_wake(p, sizeof(T), true);
+template<bool All, class T> constexpr void __atomic_notify(T* p) noexcept {
+    if !consteval { __cpu_atomic_wake(p, sizeof(T), All); }
 }
 
 // Helper to inject difference_type for integral, floating-point, and pointer specializations

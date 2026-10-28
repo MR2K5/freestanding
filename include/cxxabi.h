@@ -52,6 +52,9 @@ void __cxa_end_catch() noexcept;
 
 // Internal
 
+bool __cxa_begin_cleanup(_Unwind_Control_Block* ucbp) noexcept;
+[[noreturn]] void __cxa_end_cleanup() noexcept;
+
 enum __cxa_type_match_result {
     ctm_failed                     = 0,
     ctm_succeeded                  = 1,
@@ -80,11 +83,13 @@ struct __cxa_exception {
 // TODO We might need __cxa_dependent_exception if we ever support multi-threded rethrow_exception
 
 struct __cxa_eh_globals {
-    uint32_t uncaught_exceptions;
-    __cxa_exception* caught_exceptions;
+    uint32_t uncaught_exceptions = 0;
+    __cxa_exception* caught_exceptions = nullptr;
+    _Unwind_Control_Block* next_cleanup = nullptr;
 };
 
-constinit thread_local static __cxa_eh_globals __cxa_globals {};
+// FIXME add thread_local
+constinit /*thread_local*/  inline __cxa_eh_globals __cxa_globals {};
 
 void __cxa_increment_exception_refcount(void* exc) noexcept;
 void __cxa_decrement_exception_refcount(void* exc) noexcept;

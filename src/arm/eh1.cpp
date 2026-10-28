@@ -2,10 +2,8 @@
 
 #include <algorithm>
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <functional>
 #include <unwind.h>
 #include <utility>
 
@@ -41,6 +39,7 @@ static exidx_entry const* find_exidx(uintptr_t pc) {
 }
 }
 
+// TODO check
 [[gnu::naked]] _Unwind_Reason_Code _Unwind_RaiseException(_Unwind_Control_Block* ucbp) noexcept {
     asm(R"(
         push {lr}
@@ -67,6 +66,7 @@ static exidx_entry const* find_exidx(uintptr_t pc) {
         : [size] "i"(sizeof(_Unwind_Context)));
 }
 
+// TODO check
 [[gnu::naked, clang::nouwtable, noreturn]] static void
 unwind_install_context(_Unwind_Context const* ctx) {
     asm(
@@ -101,11 +101,11 @@ unwind_install_context(_Unwind_Context const* ctx) {
 }
 
 static std::pair<PersonalityRoutine, uint32_t const*> resolve_entry(uint32_t const* data) {
-        // 2. Inlined Compact Model in .ARM.exidx
+    // 2. Inlined Compact Model in .ARM.exidx
     if (*data & 0x80000000) {
         // Must be PR0: top byte == 0x80
         if ((*data >> 24) != 0x80) {
-            std::abort(); // Corrupt or non-PR0 inlined entry
+            std::abort();  // Corrupt or non-PR0 inlined entry
         }
         return {__aeabi_unwind_cpp_pr0, data};
     }
@@ -117,7 +117,7 @@ static std::pair<PersonalityRoutine, uint32_t const*> resolve_entry(uint32_t con
     if (*extab & 0x80000000) {
         uint32_t header = *extab >> 24;
         if ((header & 0xF0) != 0x80) {
-            std::abort(); // Invalid compact model format
+            std::abort();  // Invalid compact model format
         }
 
         PersonalityRoutine pr = nullptr;
@@ -160,7 +160,7 @@ static std::pair<PersonalityRoutine, uint32_t const*> resolve_entry(uint32_t con
         } else {
             // We have a cached pr coming from Resume
             // pr_cache is already set
-            
+
             pr = reinterpret_cast<PersonalityRoutine>(
                 std::exchange(ucpb->unwinder_cache.reserved1, 0)
             );
@@ -214,6 +214,7 @@ unwind_resume_impl(_Unwind_Control_Block* ucpb, _Unwind_Context* ctx) noexcept {
     _Unwind_Next_Frame(ucpb, ctx);
 }
 
+// TODO check this
 [[gnu::naked, noreturn]] void _Unwind_Resume(_Unwind_Control_Block* ucbp) {
     asm(R"(
         push {lr}
@@ -237,6 +238,9 @@ unwind_resume_impl(_Unwind_Control_Block* ucpb, _Unwind_Context* ctx) noexcept {
         :
         : [size] "i"(sizeof(_Unwind_Context)));
 }
+static_assert(
+    sizeof(_Unwind_Context) % 8 == 4, "_Unwind_resume needs sizeof(_Unsind_Context) % 8 == 4"
+);
 
 void _Unwind_DeleteException(_Unwind_Control_Block* ucbp) {
     if (ucbp->exception_cleanup) ucbp->exception_cleanup(_URC_FOREIGN_EXCEPTION_CAUGHT, ucbp);
@@ -337,9 +341,8 @@ _Unwind_VRS_Result _Unwind_VRS_Pop(
 void _Unwind_Complete(_Unwind_Control_Block* ucpb) {
     ucpb->unwinder_cache.reserved1 = 0;
     ucpb->unwinder_cache.reserved2 = 0;
-    // Needto preserve 4,5 for linked list
-    ucpb->barrier_cache  = {};
-    ucpb->cleanup_cache  = {};
-    ucpb->barrier_cache  = {};
+    // Need to preserve 4,5 for linked list
+    ucpb->barrier_cache = {};
+    ucpb->cleanup_cache = {};
+    ucpb->pr_cache      = {};
 }
-

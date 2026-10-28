@@ -12,8 +12,15 @@ add_project_arguments(
     '-Wno-c11-extensions',
     '-Wno-c99-extensions',
     '-Wno-user-defined-literals',
+    '-gdwarf-4',
     language: 'cpp',
 )
+
+if get_option('debug')
+    add_project_link_arguments('-g', language: 'cpp')
+else
+    add_project_link_arguments('-Wl,--gc-sections', language: 'cpp')
+endif
 
 inc = include_directories('include', '.')
 std_inc = inc

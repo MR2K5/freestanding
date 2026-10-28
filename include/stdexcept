@@ -1,13 +1,19 @@
 #pragma once
 
+#include <__string/stringfwd.hpp>
 #include <exception>
 
 namespace std {
 
+
+
 class __string_except_base: public std::exception {
+
+
 public:
-    __string_except_base(char const*) noexcept {}
-    char const* what() const noexcept override { return ""; }
+    constexpr __string_except_base(char const*) noexcept {}
+    constexpr __string_except_base(std::string const&) noexcept;
+    constexpr char const* what() const noexcept override { return ""; }
 };
 
 class logic_error: public __string_except_base {

@@ -12,6 +12,6 @@ extern "C"
 #else
 
 #  define assert(...)                                                                              \
-      ((bool)(__VA_ARGS__) ? ((void)0)                                                                  \
-                         : __assert_fail(__FILE__, #__VA_ARGS__, __PRETTY_FUNCTION__, __LINE__))
+      ((bool)(__VA_ARGS__) ? ((void)0)                                                             \
+                           : __assert_fail(__FILE__, #__VA_ARGS__, __PRETTY_FUNCTION__, __LINE__))
 #endif

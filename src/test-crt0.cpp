@@ -28,7 +28,7 @@ extern std::byte __heap_end[];
 
 int main();
 
-[[gnu::naked]] void reset_handler();
+[[gnu::naked]] void reset_handler() noexcept;
 [[gnu::naked]] void default_handler();
 
 // Fault & System Exception Aliases
@@ -54,10 +54,9 @@ extern "C" [[gnu::naked]] void default_handler() {
 // Cortex-M4 Reset Handler
 // Marked naked so GCC does not generate a function prologue that could touch
 // uninitialized stack or emit VFP instructions before the FPU is active.
-extern "C" [[gnu::naked]] void reset_handler() {
+extern "C" [[gnu::naked, clang::nouwtable]] void reset_handler() noexcept {
     __asm__ volatile(
         R"(
-        .cfi_undefined lr
         mov r7, #0
         mov lr, r7
         @ 1. Enable FPU (CP10 and CP11 Full Access via SCB->CPACR: 0xE000ED88)
@@ -69,7 +68,6 @@ extern "C" [[gnu::naked]] void reset_handler() {
         isb
 
         b _start2
-        
     )"
     );
 }

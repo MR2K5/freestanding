@@ -558,6 +558,9 @@ namespace __detail {
 template<size_t I> struct __priority_tag: __priority_tag<I - 1> {};
 template<> struct __priority_tag<0> {};
 
+template<class T, class... Ts> inline constexpr bool is_one_of_v 
+= (__is_same(T, Ts) || ...);
+
 }  // namespace __detail
 
 template<bool B, class T> using __maybe_const = conditional_t<B, T const, T>;

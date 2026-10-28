@@ -15,6 +15,7 @@ extern "C" {
 
 // 1. Core Exit Functions
 void abort() noexcept {
+    __debug_print("aborting...");
     _Exit(1);
 }
 

@@ -1,3 +1,5 @@
+std_src += files('aeabi.cpp')
+
 if get_option('cpp_eh') == 'default'
     std_src += files('eh1.cpp', 'eh2.cpp')
 

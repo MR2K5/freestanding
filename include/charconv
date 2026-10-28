@@ -9,7 +9,7 @@
 
 namespace std {
 
-struct  to_chars_result {
+struct to_chars_result {
     char* ptr;
     errc ec;
 
@@ -17,7 +17,7 @@ struct  to_chars_result {
     explicit operator bool() const noexcept { return ec == errc{}; }
 };
 
-struct  from_chars_result {
+struct from_chars_result {
     char const* ptr;
     errc ec;
 
@@ -107,5 +107,7 @@ from_chars(char const* first, char const* last, T& val, int base = 10) noexcept 
     val = sign ? -res : res;
     return {first, errc()};
 }
+
+
 
 }  // namespace std

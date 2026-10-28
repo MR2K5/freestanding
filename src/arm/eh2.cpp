@@ -182,7 +182,8 @@ exec_instr(_Unwind_Context* ctx, std::span<uint8_t const>& ops, bool& pc_updated
     return fail;
 }
 
-static _Unwind_Reason_Code arm_exec_instr(_Unwind_Context* context, std::span<uint8_t const> ops) noexcept {
+static _Unwind_Reason_Code
+arm_exec_instr(_Unwind_Context* context, std::span<uint8_t const> ops) noexcept {
     bool pc_updated = false;
 
     while (1) {
@@ -196,8 +197,9 @@ static _Unwind_Reason_Code arm_exec_instr(_Unwind_Context* context, std::span<ui
     }
 }
 
-_Unwind_Reason_Code
-__aeabi_unwind_cpp_pr0(_Unwind_State, _Unwind_Control_Block* ucbp, _Unwind_Context* context) noexcept {
+_Unwind_Reason_Code __aeabi_unwind_cpp_pr0(
+    _Unwind_State, _Unwind_Control_Block* ucbp, _Unwind_Context* context
+) noexcept {
     uint32_t const* datap = ucbp->pr_cache.ehtp;
 
     auto data = std::byteswap(*datap);
@@ -206,8 +208,9 @@ __aeabi_unwind_cpp_pr0(_Unwind_State, _Unwind_Control_Block* ucbp, _Unwind_Conte
     return arm_exec_instr(context, ops);
 }
 
-_Unwind_Reason_Code
-__aeabi_unwind_cpp_pr1(_Unwind_State, _Unwind_Control_Block* ucbp, _Unwind_Context* context) noexcept {
+_Unwind_Reason_Code __aeabi_unwind_cpp_pr1(
+    _Unwind_State, _Unwind_Control_Block* ucbp, _Unwind_Context* context
+) noexcept {
 
     uint32_t const* datap = ucbp->pr_cache.ehtp;
     assert((ucbp->pr_cache.additional & 1) == 0);
@@ -339,9 +342,13 @@ static _Unwind_Reason_Code read_lsda(
 
     if (!match.found) return _URC_CONTINUE_UNWIND;
 
+    if (match.act_off == 0 && (match.landing_pad == 0 || match.landing_pad == 1))
+        return _URC_CONTINUE_UNWIND;
+
     if (match.act_off == 0) {
         // Cleanups
         if (st == _US_VIRTUAL_UNWIND_FRAME) return _URC_CONTINUE_UNWIND;
+        abi::__cxa_begin_cleanup(ucbp);
         ctx->regs[0]  = reinterpret_cast<uint32_t>(ucbp);
         ctx->regs[1]  = 0;
         ctx->regs[15] = match.landing_pad;
@@ -359,7 +366,9 @@ static _Unwind_Reason_Code read_lsda(
         auto action_next    = *read_sleb(action_sp);
 
         if (type_filter == 0) {
+            if (st == _US_VIRTUAL_UNWIND_FRAME) return _URC_CONTINUE_UNWIND;
             // Cleanup
+            abi::__cxa_begin_cleanup(ucbp);
             ctx->regs[0]  = reinterpret_cast<uint32_t>(ucbp);
             ctx->regs[1]  = 0;
             ctx->regs[15] = match.landing_pad;
@@ -434,6 +443,7 @@ abi::__cxa_type_match_result abi::__cxa_type_match(
     if (!rttip || !thrown) return abi::ctm_failed;
 
     auto old = *matched_object;
+    // We need rtti to be emitted, but we (shouldn't) need it to be fully on, as typeid is not used
     if (rttip->__can_catch(thrown, is_reference_type, *matched_object))
         return *matched_object == old ? ctm_succeeded : ctm_succeeded_with_ptr_to_base;
     return ctm_failed;
@@ -459,6 +469,7 @@ void* abi::__cxa_allocate_exception(size_t sz) {
     std::memcpy(obj->ucb.exception_class, exception_class, 8);
     obj->ucb.unwinder_cache.reserved1 = 0;
     obj->ucb.unwinder_cache.reserved3 = reinterpret_cast<uint32_t>(obj);
+    obj->ucb.unwinder_cache.reserved4 = 0;  // init for cleanup
 
     obj->ucb.exception_cleanup = exception_cleanup;
 
@@ -502,8 +513,8 @@ static __cxa_exception* get_or_create_exception(_Unwind_Control_Block* ucbp) noe
     auto ptr = reinterpret_cast<__cxa_exception*>(ucbp->unwinder_cache.reserved3);
     if (ptr) return ptr;
 
-    // Need to allocate a marker
-    ptr                   = new (std::nothrow) __cxa_exception{};  // NO nee for tail object
+    // Need to allocate a marker, in case the exception was foreign
+    ptr                   = new (std::nothrow) __cxa_exception{};  // No need for tail object
     ptr->terminateHandler = std::get_terminate();
     if (!ptr) std::terminate();
 
@@ -633,6 +644,37 @@ void std::rethrow_exception(exception_ptr p) {
 
     _Unwind_RaiseException(ucbp);
     abi::__cxa_call_terminate(ucbp);
+}
+
+bool abi::__cxa_begin_cleanup(_Unwind_Control_Block* ucbp) noexcept {
+    ucbp->unwinder_cache.reserved4 = reinterpret_cast<uintptr_t>(__cxa_globals.next_cleanup);
+    __cxa_globals.next_cleanup     = ucbp;
+    return true;
+}
+
+[[gnu::naked]] void abi::__cxa_end_cleanup() noexcept {
+    asm(R"(
+        push {r1,r2,r3,r4}
+        
+        mov r4, lr
+        bl __cxa_end_cleanup_impl
+        mov lr, r4
+
+        pop {r1, r2, r3, r4}
+        b _Unwind_Resume
+    )");
+}
+
+extern "C" [[gnu::used]] _Unwind_Control_Block* __cxa_end_cleanup_impl() noexcept {
+    if (!abi::__cxa_globals.next_cleanup) {
+        // The cleanup stack is not set up correctly
+        std::terminate();
+    }
+    auto r                          = abi::__cxa_globals.next_cleanup;
+    auto ptr                        = std::exchange(r->unwinder_cache.reserved4, 0);
+    abi::__cxa_globals.next_cleanup = reinterpret_cast<_Unwind_Control_Block*>(ptr);
+
+    return r;
 }
 
 // // FIXME will we now throw the inner or outer block of foreign exceptions?

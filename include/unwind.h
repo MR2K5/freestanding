@@ -36,8 +36,8 @@ typedef struct _Unwind_Control_Block {
         uint32_t reserved1; /* init reserved1 to 0, then don't touch. We cache the pr when
                                installing a ctx and read it after resume */
         uint32_t reserved2; /* Stores VRS[15] (pc) in phase 2 */
-        uint32_t reserved3;
-        uint32_t reserved4;
+        uint32_t reserved3; // Used for catching foreign exceptions in c++
+        uint32_t reserved4; // next_cleanup pointer
         uint32_t reserved5;
     } unwinder_cache;
 
@@ -114,8 +114,9 @@ _Unwind_Reason_Code
 __aeabi_unwind_cpp_pr2(_Unwind_State state, _Unwind_Control_Block* ucbp, _Unwind_Context* context) noexcept;
 }
 
-#endif
 
 #ifdef __cplusplus
 }
+#endif
+
 #endif
