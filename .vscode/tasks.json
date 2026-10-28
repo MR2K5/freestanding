@@ -5,12 +5,25 @@
 			"label": "start-qemu",
 			"type": "shell",
 			"isBackground": true,
-			"command": "qemu-system-arm -M lm3s6965evb -cpu cortex-m4 -nographic -kernel ${workspaceFolder}/build-armv7/main -s -S"
+			"command": "qemu-system-arm -M lm3s6965evb -cpu cortex-m4 -nographic -kernel ${workspaceFolder}/build-armv7/main -s -S",
+			"dependsOn": "Meson: Build main:executable"
 		},
 		{
 			"label": "kill-qemu",
 			"type": "shell",
 			"command": "killall qemu-system-arm || true"
+		},
+		{
+			"type": "meson",
+			"mode": "build",
+			"problemMatcher": [
+				"$meson-gcc"
+			],
+			"group": {
+				"kind": "build",
+				"isDefault": true
+			},
+			"label": "Meson: Build all targets"
 		}
 	]
 }

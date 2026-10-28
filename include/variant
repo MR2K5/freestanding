@@ -516,7 +516,7 @@ private:
     constexpr void __clear() noexcept {
         if (!valueless_by_exception())
             __detail::__indexed_visit(
-                [this]<size_t I>(index_sequence<I>) { std::destroy_at(__get<I>()); }, *this
+                [&]<size_t I>(index_sequence<I>) { std::destroy_at(__get<I>()); }, *this
             );
         active_ = size_type(-1);
     }

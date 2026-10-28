@@ -1,0 +1,43 @@
+#pragma once
+
+#include <cstdlib>
+#include <format>
+#include <type_traits>
+
+namespace std {
+
+namespace __detail {
+struct __format_buffer_debug_print: __format_buffer_base<char> {
+    char buf[64];
+
+    explicit __format_buffer_debug_print() noexcept
+        : __format_buffer_base(buf, buf + std::size(buf)) {}
+
+    void __flush_and_write(string_view sv) override {
+        if (this->cur != buf) {
+            __debug_print_n(buf, cur - buf);
+        }
+        cur = buf;
+
+        if (!sv.empty()) __debug_print_n(sv.data(), sv.size());
+    }
+};
+
+template<bool LN> void __do_print(string_view fmt, format_args args) {
+    __format_buffer_debug_print buf;
+    __do_vformat_runtime(buf.out(), fmt, args);
+    if constexpr (LN) buf.write('\n');
+    buf.flush();
+}
+
+}  // namespace __detail
+
+template<class... As> void print(type_identity_t<format_string<As...>> fmt, As&&... as) {
+    __detail::__do_print<false>(fmt.get(), make_format_args(as...));
+}
+
+template<class... As> void println(type_identity_t<format_string<As...>> fmt, As&&... as) {
+    __detail::__do_print<true>(fmt.get(), make_format_args(as...));
+}
+
+}  // namespace std

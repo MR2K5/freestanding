@@ -41,11 +41,6 @@ template<typename C> struct __std_format_spec {
         basic_string_view sv{ctx.begin(), ctx.end()};
         __std_format_spec& spec = *this;
 
-        auto peek = [&](size_t offset = 0) -> std::optional<C> {
-            if (offset < sv.size()) return sv[offset];
-            return std::nullopt;
-        };
-
         auto match_char = [&](C ch) -> bool {
             if (!sv.empty() && sv.front() == ch) {
                 sv.remove_prefix(1);
@@ -660,7 +655,7 @@ requires same_as<T, Ch*> || same_as<T, Ch const*>
 
     constexpr auto parse(basic_format_parse_context<Ch>& ctx) {
         auto r = spec.parse(ctx);
-        if (spec.type == 0) spec.type == 's';
+        if (spec.type == 0) spec.type = 's';
         validate_format_spec(spec, spec_policies::string_policy, "s?");
         return r;
     }

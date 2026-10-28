@@ -20,6 +20,7 @@ using ::bsearch;
 using ::qsort;
 
 using ::__debug_print;
+using ::__debug_print_n;
 
 constexpr int abs(int j) {
     return j < 0 ? -j : j;

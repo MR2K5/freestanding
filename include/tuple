@@ -106,7 +106,7 @@ inline constexpr bool __is_uses_alloc_convertible_v =
 template<class Is, class... Ts> struct __tuple;
 template<size_t... Is, class... Ts>
 struct __tuple<index_sequence<Is...>, Ts...>: __tuple_leaf<Is, Ts>... {
-    template<class...> friend class tuple;
+    template<class...> friend struct tuple;
     template<class... Us> static consteval bool disambiguation_constraint() {
         if constexpr (sizeof...(Ts) == 1) {
             return !is_same_v<remove_cvref_t<Us...[0]>, tuple<Ts...>>;

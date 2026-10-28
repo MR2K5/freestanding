@@ -124,7 +124,7 @@ byte* memmove_p(byte* to, byte const [[clang::address_space(1)]] * from, size_t 
     return to;
 }
 
-int memcmp(const void* s1, const void* s2, size_t n) {
+int memcmp(const void* s1, const void* s2, size_t n) noexcept {
     const auto* p1 = static_cast<const unsigned char*>(s1);
     const auto* p2 = static_cast<const unsigned char*>(s2);
 

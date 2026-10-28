@@ -2,6 +2,7 @@
 
 #include <__format/functions.hpp>
 #include <format>
+#include <print>
 #include <string>
 #include <type_traits>
 
@@ -11,9 +12,7 @@ long long volatile r1    = 45;
 
 extern "C" int main() {
 
-    auto x = 970;
-    auto s = std::format("Hello {:c}", x);
-    std::__debug_print(s.data());
+    std::print("Hello {}!", "World!");
 
     return 0;
 }

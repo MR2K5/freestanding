@@ -1,0 +1,564 @@
+#pragma once
+
+#include <__algorithm/minmax.hpp>
+#include <__algorithm/mutating.hpp>
+#include <__iterator/adaptors.hpp>
+#include <__iterator/concepts.hpp>
+#include <__memory/algorithms.hpp>
+#include <__memory/allocator.hpp>
+#include <bit>
+#include <compare>
+#include <cstddef>
+#include <experimental/scope>
+#include <utility>
+
+namespace std {
+
+template<class T, class Alloc = allocator<T>> class deque {
+    template<bool> struct _iterator;
+    using Atr                      = allocator_traits<Alloc>;
+    static constexpr bool alloc_eq = Atr::is_always_equal::value;
+    static constexpr bool pocca    = Atr::propagate_on_container_copy_assignment::value;
+    static constexpr bool pocma    = Atr::propagate_on_container_move_assignment::value;
+    static constexpr bool pocs     = Atr::propagate_on_container_swap::value;
+
+    static_assert(same_as<T, typename Atr::value_type>);
+
+public:
+    using value_type             = T;
+    using allocator_type         = Alloc;
+    using pointer                = allocator_traits<Alloc>::pointer;
+    using const_pointer          = allocator_traits<Alloc>::const_pointer;
+    using reference              = value_type&;
+    using const_reference        = value_type const&;
+    using size_type              = size_t;
+    using difference_type        = ptrdiff_t;         // see [container.requirements]
+    using iterator               = _iterator<false>;  // see [container.requirements]
+    using const_iterator         = _iterator<true>;   // see [container.requirements]
+    using reverse_iterator       = std::reverse_iterator<iterator>;
+    using const_reverse_iterator = std::reverse_iterator<const_iterator>;
+
+    // [deque.cons], construct/copy/destroy
+    constexpr deque(): deque(Alloc()) {}
+    constexpr explicit deque(Alloc const& a): alloc_(a) {}
+
+    constexpr explicit deque(size_type n, Alloc const& a = Alloc()): alloc_(a) {
+        __deque_ctor(n, [&](T* tgt, size_type, size_type chunk_sz) {
+            ranges::uninitialized_value_construct_n(tgt, chunk_sz, alloc_);
+        });
+    }
+    constexpr deque(size_type n, T const& value, Alloc const& a = Alloc()): alloc_(a) {
+        __deque_ctor(n, [&](T* tgt, size_type, size_type chunk_sz) {
+            auto now = ranges::uninitialized_fill_n(tgt, chunk_sz, value, alloc_);
+        });
+    }
+
+    template<__detail::__LegacyInputIterator InputIterator>
+    constexpr deque(InputIterator first, InputIterator last, Alloc const& a = Alloc())
+        : deque(from_range, ranges::subrange(std::move(first), std::move(last)), a) {}
+
+    template<ranges::__detail::container_compatible_range<T> R>
+    constexpr deque(from_range_t, R&& rg, Alloc const& a = Alloc()): alloc_(a) {
+        if constexpr (ranges::sized_range<R>) {
+            __deque_ctor(
+                ranges::size(rg),
+                [&, beg = ranges::begin(rg)](T* tgt, size_type, size_type count) mutable {
+                    beg = ranges::uninitialized_copy(
+                              std::move(beg), ranges::end(rg), tgt, tgt + count, alloc_
+                    )
+                              .in;
+                }
+            );
+        } else {
+            append_range(rg);  // I expect append_range to need similar trickery, but it can be more
+                               // general, so implement all there
+        }
+    }
+
+    constexpr deque(deque const& x)
+        : deque(x, Atr::select_on_container_copy_construction(x.alloc_)) {}
+    constexpr deque(deque const& x, type_identity_t<Alloc> const& a): deque(from_range, x, a) {}
+    constexpr deque(initializer_list<T> il, Alloc const& a = Alloc()): deque(from_range, il, a) {}
+
+    constexpr deque(deque&& o) noexcept
+        : spine_(std::exchange(o.spine_, nullptr)), abs_start_(o.abs_start_),
+          abs_end_(std::exchange(o.abs_end_, o.abs_start_)), spine_mask_(o.spine_mask_),
+          cached_spine_(std::exchange(o.cached_spine_, nullptr)), alloc_(std::move(o.alloc_)) {
+        o.__check_free();
+    }
+    constexpr deque(deque&& o, type_identity_t<Alloc> const& a) noexcept(alloc_eq): alloc_(a) {
+        if (alloc_eq || alloc_ == o.alloc_) {
+            spine_        = std::exchange(o.spine_, nullptr);
+            abs_start_    = o.abs_start_;
+            abs_end_      = std::exchange(o.abs_end_, o.abs_start_);
+            spine_mask_   = o.spine_mask_;
+            cached_spine_ = std::exchange(o.cached_spine_, nullptr);
+            o.__check_free();
+        } else {
+            __deque_ctor(o.size(), [&](T* tgt, size_type idx, size_type n) {
+                ranges::uninitialized_move_n(o.begin() + idx, n, tgt, tgt + n, alloc_);
+            });
+        }
+    }
+
+    constexpr void __deque_ctor(size_type n, auto&& filler) {
+        __reserve_spine_for(n);
+
+        for (size_type i = 0; i < n; i += chunk_size) {
+            auto chunk = __allocate_chunk();
+            experimental::scope_fail _([&] { __free_chunk(chunk); });
+
+            auto cur_sz = ranges::min(chunk_size, n - i);
+            filler(std::to_address(chunk), i, cur_sz);
+            __access_spine(abs_end_)  = chunk;
+            abs_end_                 += cur_sz;
+        }
+    }
+
+    constexpr ~deque() {
+        ranges::destroy(begin(), end(), alloc_);
+        SpineAlloc sa = alloc_;
+
+        ranges::for_each(__spine_begin(), __spine_end(), [&](auto& sp) {
+            if (sp) SpineAtr::deallocate(sa, sp, chunk_size);
+            SpineAtr::destroy(sa, sp);
+        });
+        SpineAtr::deallocate(sa, spine_, __spine_capacity());
+    }
+
+    constexpr deque& operator=(deque const& x) {
+        if (this == &x) return *this;
+        bool reuse = !pocca || alloc_eq || alloc_ == x.alloc_;
+
+        if (reuse) {
+            if constexpr (pocca) alloc_ = x.alloc_;
+            assign_range(x);
+        } else {
+            __clear_all();
+            alloc_ = x.alloc_;
+            assign_range(x);
+        }
+        return *this;
+    }
+
+    constexpr deque& operator=(deque&& x) noexcept(allocator_traits<Alloc>::is_always_equal::value);
+
+    constexpr deque& operator=(initializer_list<T> il) { return assign_range(il); }
+    template<__detail::__LegacyInputIterator InputIterator>
+    constexpr void assign(InputIterator first, InputIterator last) {
+        return assign_range(ranges::subrange(std::move(first), std::move(last)));
+    }
+    template<ranges::__detail::container_compatible_range<T> R>
+    constexpr void assign_range(R&& rg) {
+        auto beg = ranges::begin(rg);
+        auto end = ranges::end(rg);
+
+        // First assign
+        size_type tgt = abs_start_;
+        for (; beg != end && tgt != abs_end_; ++tgt, ++beg) { __access(tgt) = *beg; }
+
+        if (beg == end)
+            erase(begin() + tgt, end());
+        else
+            append_range(rg);
+    }
+
+    constexpr void assign(initializer_list<T> il) { return assign_range(il); }
+    constexpr void assign(size_type n, T const& t);
+
+    constexpr allocator_type get_allocator() const noexcept { return alloc_; }
+
+    // iterators
+    constexpr iterator begin() noexcept { return iterator(*this, abs_start_); }
+    constexpr const_iterator begin() const noexcept { return const_iterator(*this, abs_start_); }
+    constexpr iterator end() noexcept { return iterator(*this, abs_end_); }
+    constexpr const_iterator end() const noexcept { return const_iterator(*this, abs_end_); }
+    constexpr reverse_iterator rbegin() noexcept { return reverse_iterator(end()); }
+    constexpr const_reverse_iterator rbegin() const noexcept {
+        return const_reverse_iterator(end());
+    }
+    constexpr reverse_iterator rend() noexcept { return reverse_iterator(begin()); }
+    constexpr const_reverse_iterator rend() const noexcept {
+        return const_reverse_iterator(begin());
+    }
+
+    constexpr const_iterator cbegin() const noexcept { return begin(); }
+    constexpr const_iterator cend() const noexcept { return end(); }
+    constexpr const_reverse_iterator crbegin() const noexcept { return rbegin(); }
+    constexpr const_reverse_iterator crend() const noexcept { return rend(); }
+
+    // [deque.capacity], capacity
+    constexpr bool empty() const noexcept { return abs_start_ == abs_end_; }
+    constexpr size_type size() const noexcept { return abs_end_ - abs_start_; }
+
+    constexpr size_type max_size() const noexcept;
+
+    constexpr void resize(size_type sz);
+    constexpr void resize(size_type sz, T const& c);
+
+    constexpr void shrink_to_fit() {
+        // TODO Shrink spine if needed
+        if (cached_spine_) {
+            SpineAlloc sa = alloc_;
+            SpineAtr::deallocate(sa, cached_spine_, chunk_size);
+            cached_spine_ = nullptr;
+        }
+    }
+
+    // element access
+    constexpr reference operator[](size_type n) {
+        assert(n < size());
+        return __access(abs_start_ + n);
+    }
+    constexpr const_reference operator[](size_type n) const {
+        assert(n < size());
+        return __access(abs_start_ + n);
+    }
+
+#ifdef _STL_HAS_EH
+    constexpr reference at(size_type n) {
+        if (n >= size()) throw out_of_range("deque::at");
+        return (*this)[n];
+    }
+    constexpr const_reference at(size_type n) const {
+        if (n >= size()) throw out_of_range("deque::at");
+        return (*this)[n];
+    }
+#else
+    constexpr reference at(size_type n)             = _DELETE_NO_EXCEPTIONS;
+    constexpr const_reference at(size_type n) const = _DELETE_NO_EXCEPTIONS;
+#endif
+
+    constexpr reference front() {
+        assert(!empty());
+        return (*this)[0];
+    }
+    constexpr const_reference front() const {
+        assert(!empty());
+        return (*this)[0];
+    }
+    constexpr reference back() {
+        assert(!empty());
+        return (*this)[size() - 1];
+    }
+    constexpr const_reference back() const {
+        assert(!empty());
+        return (*this)[size() - 1];
+    }
+
+    // [deque.modifiers], modifiers
+    template<class... Args> constexpr reference emplace_front(Args&&... args) {
+        if ((abs_start_ & chunk_mask) == 0) [[unlikely]] {
+            // Allocate chunk
+            if (__spine_size() + 1 > __spine_capacity()) [[unlikely]]
+                __grow_spine(__spine_capacity() + 1);
+
+            auto nw_chunk = __allocate_chunk();
+            experimental::scope_fail _([&] { __free_chunk(nw_chunk); });
+
+            Atr::construct(alloc_, std::to_address(nw_chunk + (chunk_size - 1)), FWD(args)...);
+            __access_spine(abs_start_ - 1)  = nw_chunk;
+            abs_start_                     -= 1;
+        } else {
+            Atr::construct(alloc_, __access_ptr(abs_start_ - 1), FWD(args)...);
+            abs_start_ -= 1;
+        }
+        return front();
+    }
+
+    template<class... Args> constexpr reference emplace_back(Args&&... args) {
+        if ((abs_end_ & chunk_mask) == 0) [[unlikely]] {
+            // We need to allocate a new chunk
+            if (__spine_size() + 1 > __spine_capacity()) [[unlikely]]
+                __grow_spine(__spine_capacity() + 1);
+
+            auto nw_chunk = __allocate_chunk();
+            experimental::scope_fail _([&] { __free_chunk(nw_chunk); });
+
+            Atr::construct(alloc_, std::to_address(nw_chunk), FWD(args)...);
+            __access_spine(abs_end_)  = nw_chunk;
+            abs_end_                 += 1;
+        } else {
+            Atr::construct(alloc_, __access_ptr(abs_end_), FWD(args)...);
+            abs_end_ += 1;
+        }
+        return back();
+    }
+
+    template<class... Args> constexpr iterator emplace(const_iterator position, Args&&... args);
+
+    constexpr void push_front(T const& x) { emplace_front(x); }
+    constexpr void push_front(T&& x) { emplace_front(std::move(x)); }
+    template<ranges::__detail::container_compatible_range<T> R>
+    constexpr void prepend_range(R&& rg);
+    constexpr void push_back(T const& x) { emplace_back(x); }
+    constexpr void push_back(T&& x) { emplace_back(std::move(x)); }
+    template<ranges::__detail::container_compatible_range<T> R> constexpr void append_range(R&& rg);
+
+    constexpr iterator insert(const_iterator position, T const& x);
+    constexpr iterator insert(const_iterator position, T&& x);
+    constexpr iterator insert(const_iterator position, size_type n, T const& x);
+    template<class InputIterator>
+    constexpr iterator insert(const_iterator position, InputIterator first, InputIterator last);
+    template<ranges::__detail::container_compatible_range<T> R>
+    constexpr iterator insert_range(const_iterator position, R&& rg);
+    constexpr iterator insert(const_iterator position, initializer_list<T>);
+
+    constexpr void pop_front() noexcept {
+        assert(!empty());
+        Atr::destroy(alloc_, __access_ptr(abs_start_));
+        abs_start_ += 1;
+        if ((abs_start_ & chunk_mask) == 0) {
+            // Shifted into new chunk
+            __free_chunk(std::exchange(__access_spine(abs_start_ - 1), nullptr));
+        }
+
+        __check_free();  // In case we become completely empty
+    }
+    constexpr void pop_back() noexcept {
+        assert(!empty());
+        abs_end_ -= 1;
+        Atr::destroy(alloc_, __access_ptr(abs_end_));
+        if ((abs_end_ & chunk_mask) == 0)
+            __free_chunk(std::exchange(__access_spine(abs_end_), nullptr));
+
+        __check_free();
+    }
+
+    constexpr iterator erase(const_iterator position);
+    constexpr iterator erase(const_iterator first, const_iterator last);
+
+    constexpr void swap(deque&) noexcept(allocator_traits<Alloc>::is_always_equal::value);
+
+    constexpr void clear() noexcept {
+        SpineAlloc sa = alloc_;
+
+        for (size_type abs = abs_start_; abs != abs_end_; ++abs) {
+            Atr::destroy(alloc_, __access_ptr(abs));
+            if (abs == __end_of_chunk(abs) - 1)
+                SpineAtr::deallocate(sa, __access_spine(abs), chunk_size);
+        }
+
+        __check_free();
+    }
+
+    constexpr void __clear_all() noexcept {
+        clear();
+        SpineAlloc sa = alloc_;
+        if (cached_spine_)
+            SpineAtr::deallocate(sa, std::exchange(cached_spine_, nullptr), chunk_size);
+        ranges::destroy_n(__spine_begin(), __spine_capacity(), sa);
+        SpineAtr::deallocate(sa, spine_, __spine_capacity());
+        spine_      = nullptr;
+        spine_mask_ = size_type(-1);
+    }
+
+private:
+    using SpineAlloc    = allocator_traits<Alloc>::template rebind_alloc<pointer>;
+    using SpineAtr      = allocator_traits<SpineAlloc>;
+    using spine_pointer = SpineAtr::pointer;
+
+    static constexpr size_t chunk_size     = ranges::max(std::bit_ceil(256uz / sizeof(T)), 16uz);
+    static constexpr size_type chunk_mask  = chunk_size - 1;
+    static constexpr size_type chunk_shift = std::countr_one(chunk_mask);
+
+    spine_pointer spine_  = nullptr;
+    size_type abs_start_  = size_type(-1) ^ (size_type(-1) >> 1);
+    size_type abs_end_    = abs_start_;
+    size_type spine_mask_ = size_type(-1);
+    pointer cached_spine_ = nullptr;
+    [[no_unique_address]] allocator_type alloc_;
+
+    // How many pointers does the spine store?
+    constexpr size_type __spine_capacity() noexcept { return spine_mask_ + 1; }
+    constexpr size_type __spine_elements_capacity() noexcept {
+        return __spine_capacity() * chunk_size;
+    }
+    constexpr size_type __spine_size() noexcept {
+        return ((abs_end_ + chunk_mask) >> chunk_shift) - (abs_start_ >> chunk_shift);
+    }
+    constexpr pointer* __spine_begin() noexcept { return std::to_address(spine_); }
+    constexpr pointer const* __spine_begin() const noexcept { return std::to_address(spine_); }
+    constexpr pointer* __spine_end() noexcept { return __spine_begin() + __spine_capacity(); }
+    constexpr pointer const* __spine_end() const noexcept {
+        return __spine_begin() + __spine_capacity();
+    }
+
+    constexpr size_type __end_of_chunk(size_type abs) { return (abs | chunk_mask) + 1; }
+    constexpr size_type __start_of_chunk(size_type abs) { return abs & ~chunk_mask; }
+
+    constexpr T& __access(size_type abs) noexcept {
+        auto& sp = spine_[(abs >> chunk_shift) & spine_mask_];
+        return sp[abs & chunk_mask];
+    }
+    constexpr T const& __access(size_type abs) const noexcept {
+        auto& sp = spine_[(abs >> chunk_shift) & spine_mask_];
+        return sp[abs & chunk_mask];
+    }
+    constexpr T* __access_ptr(size_type abs) noexcept {
+        return std::to_address(spine_[(abs >> chunk_shift) & spine_mask_] + (abs & chunk_mask));
+    }
+
+    constexpr pointer& __access_spine(size_type abs) noexcept {
+        return spine_[(abs >> chunk_shift) & spine_mask_];
+    }
+    constexpr pointer __access_spine(size_type abs) const noexcept {
+        return spine_[(abs >> chunk_shift) & spine_mask_];
+    }
+
+    // Does not invalidate iterators
+    constexpr void __grow_spine(size_type new_spine_cap) {
+        if (new_spine_cap <= __spine_capacity()) return;
+        if (new_spine_cap < 4) new_spine_cap = 4;
+        new_spine_cap     = std::bit_ceil(new_spine_cap);
+        SpineAlloc salloc = alloc_;
+
+        spine_pointer nw = SpineAtr::allocate(salloc, new_spine_cap);
+        ranges::uninitialized_value_construct_n(std::to_address(nw), new_spine_cap, salloc);
+
+        auto nw_mask    = new_spine_cap - 1;
+        size_type first = abs_start_ >> chunk_shift;
+        size_type last  = (abs_end_ + chunk_mask) >> chunk_shift;
+
+        for (size_type v = first; v < last; ++v) nw[v & nw_mask] = spine_[v & spine_mask_];
+
+        ranges::destroy_n(__spine_begin(), __spine_capacity(), alloc_);
+        if (spine_) SpineAtr::deallocate(salloc, spine_, __spine_capacity());
+
+        spine_      = std::move(nw);
+        spine_mask_ = nw_mask;
+    }
+
+    constexpr void __reserve_spine_for(size_type elems) {
+        __grow_spine((elems + chunk_size - 1) / chunk_size);
+    }
+
+    constexpr pointer __allocate_chunk() {
+        if (cached_spine_) return std::exchange(cached_spine_, nullptr);
+        return Atr::allocate(alloc_, chunk_size);
+    }
+
+    constexpr void __free_chunk(pointer ch) noexcept {
+        if (!cached_spine_)
+            cached_spine_ = ch;
+        else
+            Atr::deallocate(alloc_, ch, chunk_size);
+    }
+
+    constexpr void __check_free() noexcept {
+        if (!empty()) [[likely]]
+            return;
+        if (spine_ == nullptr) [[unlikely]]
+            return;  // For default-constructed deque
+        auto& sp = __access_spine(abs_start_);
+        if (sp) __free_chunk(std::exchange(sp, nullptr));
+        spine_mask_ = size_type(-1);
+        // Re-center. This is allowed to invalidate iterators
+        abs_start_ = size_type(-1) ^ (size_type(-1) >> 1);
+        abs_end_   = abs_start_;
+    }
+
+    constexpr void __push_back_chunk(pointer cp, size_type elems_in_cp) noexcept {
+        assert((abs_end_ & chunk_mask) == 0);
+        assert(elems_in_cp <= chunk_size);
+        __access_spine(abs_end_)  = cp;
+        abs_end_                 += elems_in_cp;
+    }
+    constexpr void __pop_back_chunk(pointer cp, size_type elems_in_cp) noexcept {
+        assert((abs_start_ & chunk_mask) == 0);
+        assert(elems_in_cp <= chunk_size);
+        __access_spine(abs_start_ - 1)  = cp;
+        abs_start_                     -= elems_in_cp;
+    }
+};
+
+template<class T, class Alloc> template<bool Const> struct deque<T, Alloc>::_iterator {
+    using iterator_category = random_access_iterator_tag;
+    using iterator_concept  = random_access_iterator_tag;
+    using value_type        = T;
+    using reference         = __maybe_const<Const, T>&;
+
+    _iterator(_iterator const&) = default;
+    _iterator()                 = default;
+
+    constexpr _iterator(_iterator<false> o) noexcept requires Const
+        : abs_pos_(o.abs_pos_), parent_(o.parent_) {}
+
+    constexpr reference operator*() const noexcept {
+        assert(parent_);
+        return parent_->__access(abs_pos_);
+    }
+    constexpr reference operator[](difference_type n) const noexcept { return *(*this + n); }
+
+    constexpr _iterator& operator++() noexcept {
+        ++abs_pos_;
+        return *this;
+    }
+    constexpr _iterator operator++(int) noexcept {
+        auto tmp = *this;
+        ++*this;
+        return tmp;
+    }
+    constexpr _iterator& operator--() noexcept {
+        --abs_pos_;
+        return *this;
+    }
+    constexpr _iterator operator--(int) noexcept {
+        auto tmp = *this;
+        --*this;
+        return tmp;
+    }
+
+    constexpr _iterator& operator+=(difference_type n) noexcept {
+        abs_pos_ += n;
+        return *this;
+    }
+    constexpr _iterator& operator-=(difference_type n) noexcept {
+        abs_pos_ -= n;
+        return *this;
+    }
+
+    friend constexpr _iterator operator+(_iterator const& x, difference_type n) noexcept {
+        return auto(x) += n;
+    }
+    friend constexpr _iterator operator-(_iterator const& x, difference_type n) noexcept {
+        return auto(x) -= n;
+    }
+    friend constexpr _iterator operator+(difference_type n, _iterator const& x) noexcept {
+        return x + n;
+    }
+    friend constexpr difference_type operator-(_iterator const& x, _iterator const& y) noexcept {
+        return static_cast<difference_type>(x.abs_pos_) - static_cast<difference_type>(y.abs_pos_);
+    }
+
+    friend constexpr bool operator==(_iterator const& x, _iterator const& y) noexcept {
+        assert(x.parent_ == y.parent_);
+        return x.abs_pos_ == y.abs_pos_;
+    }
+    friend constexpr strong_ordering operator<=>(_iterator const& x, _iterator const& y) noexcept {
+        assert(x.parent_ == y.parent_);
+        return x.abs_pos_ <=> y.abs_pos_;
+    }
+
+private:
+    using Base = __maybe_const<Const, deque>;
+
+    constexpr explicit _iterator(Base& parent, size_type abs) noexcept
+        : abs_pos_(abs), parent_(parent) {}
+
+    friend deque;
+    template<bool> friend struct _iterator;
+
+    size_type abs_pos_ = 0;
+    Base* parent_      = nullptr;
+};
+
+template<
+    __detail::__LegacyInputIterator InputIterator,
+    class Alloc = allocator<iter_value_t<InputIterator>>>
+deque(InputIterator, InputIterator, Alloc = Alloc()) -> deque<iter_value_t<InputIterator>, Alloc>;
+
+template<ranges::input_range R, class Alloc = allocator<ranges::range_value_t<R>>>
+deque(from_range_t, R&&, Alloc = Alloc()) -> deque<ranges::range_value_t<R>, Alloc>;
+
+}  // namespace std

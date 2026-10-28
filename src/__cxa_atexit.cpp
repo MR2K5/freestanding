@@ -30,7 +30,9 @@ int __cxa_atexit(void (*destructor)(void*), void* arg, void*) noexcept {
     return 0;  // Success
 }
 
-// 4. Optional: Call this in your shutdown loop if your system ever exits
+extern void (*__fini_array_start[])();
+extern void (*__fini_array_end[])();
+
 void __cxa_finalize(void*) noexcept {
     // Walk backward through the registry to honor LIFO execution order
     _TRY {
@@ -38,6 +40,10 @@ void __cxa_finalize(void*) noexcept {
             __registry_count--;
             auto& entry = __destructor_registry[__registry_count];
             if (entry.destructor) { entry.destructor(entry.arg); }
+        }
+
+        for (auto p = __fini_array_start; p != __fini_array_end; ++p) {
+            (*p)();
         }
     }
     _CATCHALL {

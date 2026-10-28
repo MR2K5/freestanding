@@ -61,6 +61,7 @@ qsort(void* ptr, size_t count, size_t size, int (*comp)(void const*, void const*
 
 // Non-standard debug printing
 [[gnu::nothrow]] void __debug_print(char const* s);
+[[gnu::nothrow]] void __debug_print_n(char const* s, size_t len);
 
 #define alloca(n)                __builtin_alloca(n)
 #define aligned_alloca(align, n) __builtin_alloca_with_align(n, align)

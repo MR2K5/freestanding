@@ -16,7 +16,7 @@ namespace std {
 // on_format is called with the arg id of the argument to be formatted
 template<class Char>
 constexpr void __do_vformat(
-    basic_format_parse_context<Char>& pc, basic_string_view<Char> fmt, auto&& on_text,
+    basic_format_parse_context<Char>& pc, auto&& on_text,
     auto&& on_format
 ) {
     auto beg = pc.begin();
@@ -167,7 +167,7 @@ consteval void __do_vformat_compiletime_check(basic_string_view<Char> fmt) {
     }...};
 
     basic_format_parse_context<Char> pc(fmt, sizeof...(Args), +checker);
-    __do_vformat(pc, fmt, [](auto) noexcept {}, [&](size_t id) { parse_funcs[id](pc); });
+    __do_vformat(pc, [](auto) noexcept {}, [&](size_t id) { parse_funcs[id](pc); });
 }
 
 template<class Iter, class Char>
@@ -175,7 +175,7 @@ constexpr void __do_vformat_runtime(Iter out, basic_string_view<Char> fmt, auto 
     basic_format_context<Iter, Char> ctx(args, std::move(out));
     basic_format_parse_context<Char> pc(fmt, args.__size(), nullptr);
     __do_vformat(
-        pc, fmt,
+        pc,
         [&]<class T>(T s) {
             auto out = ctx.out();
             if constexpr (__is_specialization_of_v<basic_string_view, T>) {

@@ -1,0 +1,144 @@
+#pragma once
+
+#include <__ranges/to.hpp>
+#include <memory>
+#include <vector>
+
+namespace std {
+// TODO use deque as default arg
+template<class T, class Container = vector<T>> class stack {
+public:
+    using value_type      = Container::value_type;
+    using reference       = Container::reference;
+    using const_reference = Container::const_reference;
+    using size_type       = Container::size_type;
+    using container_type  = Container;
+
+protected:
+    Container c;
+
+public:
+    constexpr stack(): stack(Container()) {}
+    constexpr explicit stack(Container const& o): c(o) {}
+    constexpr explicit stack(Container&& o): c(std::move(o)) {}
+    template<input_iterator InputIterator>
+    constexpr stack(InputIterator first, InputIterator last)
+        : c(std::move(first), std::move(last)) {}
+    template<ranges::__detail::container_compatible_range<T> R>
+    constexpr stack(from_range_t, R&& rg): c(ranges::to<Container>(FWD(rg))) {}
+
+    template<class Alloc>
+    constexpr explicit stack(Alloc const& a) requires uses_allocator_v<container_type, Alloc>
+        : c(a) {}
+    template<class Alloc>
+    constexpr stack(Container const& o, Alloc const& a)
+        requires uses_allocator_v<container_type, Alloc>
+        : c(o, a) {}
+    template<class Alloc>
+    constexpr stack(Container&& o, Alloc const& a) requires uses_allocator_v<container_type, Alloc>
+        : c(std::move(o), a) {}
+    template<class Alloc>
+    constexpr stack(stack const& o, Alloc const& a) requires uses_allocator_v<container_type, Alloc>
+        : c(o.c, a) {}
+    template<class Alloc>
+    constexpr stack(stack&& o, Alloc const& a) requires uses_allocator_v<container_type, Alloc>
+        : c(std::move(o.c), a) {}
+
+    template<input_iterator InputIterator, class Alloc>
+    constexpr stack(InputIterator first, InputIterator last, Alloc const& a)
+        requires uses_allocator_v<container_type, Alloc>
+        : c(std::move(first), std::move(last), a) {}
+    template<ranges::__detail::container_compatible_range<T> R, class Alloc>
+    constexpr stack(from_range_t, R&& rg, Alloc const& a)
+        requires uses_allocator_v<container_type, Alloc>
+        : c(ranges::to<Container>(FWD(rg), a)) {}
+
+    constexpr bool empty() const { return c.empty(); }
+    constexpr size_type size() const { return c.size(); }
+    constexpr reference top() { return c.back(); }
+    constexpr const_reference top() const { return c.back(); }
+    constexpr void push(value_type const& x) { c.push_back(x); }
+    constexpr void push(value_type&& x) { c.push_back(std::move(x)); }
+
+    template<ranges::__detail::container_compatible_range<T> R> constexpr void push_range(R&& rg) {
+        if constexpr (requires { c.append_range(FWD(rg)); }) {
+            c.append_range(FWD(rg));
+        } else {
+            ranges::copy(rg, std::back_inserter(c));
+        }
+    }
+    template<class... Args> constexpr decltype(auto) emplace(Args&&... args) {
+        return c.emplace_back(std::forward<Args>(args)...);
+    }
+    constexpr void pop() { c.pop_back(); }
+    constexpr void swap(stack& s) noexcept(is_nothrow_swappable_v<Container>) {
+        using std::swap;
+        swap(c, s.c);
+    }
+};
+
+template<class T, class Container>
+constexpr bool operator==(stack<T, Container> const& x, stack<T, Container> const& y) {
+    return x.c == y.c;
+}
+
+template<class T, class Container>
+constexpr bool operator!=(stack<T, Container> const& x, stack<T, Container> const& y) {
+    return x.c != y.c;
+}
+
+template<class T, class Container>
+constexpr bool operator<(stack<T, Container> const& x, stack<T, Container> const& y) {
+    return x.c < y.c;
+}
+
+template<class T, class Container>
+constexpr bool operator>(stack<T, Container> const& x, stack<T, Container> const& y) {
+    return x.c > y.c;
+}
+
+template<class T, class Container>
+constexpr bool operator<=(stack<T, Container> const& x, stack<T, Container> const& y) {
+    return x.c <= y.c;
+}
+
+template<class T, class Container>
+constexpr bool operator>=(stack<T, Container> const& x, stack<T, Container> const& y) {
+    return x.c >= y.c;
+}
+
+template<class T, three_way_comparable Container>
+constexpr compare_three_way_result_t<Container>
+operator<=>(stack<T, Container> const& x, stack<T, Container> const& y) {
+    return x.c <=> y.c;
+}
+
+template<class T, class Container> requires is_swappable_v<Container>
+constexpr void swap(stack<T, Container>& x, stack<T, Container>& y) noexcept(noexcept(x.swap(y))) {
+    x.swap(y);
+}
+
+template<class Container> stack(Container) -> stack<typename Container::value_type, Container>;
+
+template<class InputIterator>
+stack(InputIterator, InputIterator) -> stack<iter_value_t<InputIterator>>;
+
+template<ranges::input_range R> stack(from_range_t, R&&) -> stack<ranges::range_value_t<R>>;
+
+template<class Container, class Allocator>
+stack(Container, Allocator) -> stack<typename Container::value_type, Container>;
+
+template<class InputIterator, class Allocator>
+stack(InputIterator, InputIterator, Allocator)
+    -> stack<iter_value_t<InputIterator>, vector<iter_value_t<InputIterator>, Allocator>>;
+
+template<ranges::input_range R, class Allocator>
+stack(from_range_t, R&&, Allocator)
+    -> stack<ranges::range_value_t<R>, vector<ranges::range_value_t<R>, Allocator>>;
+
+template<class T, class Container, class Alloc>
+struct uses_allocator<stack<T, Container>, Alloc>: uses_allocator<Container, Alloc> {};
+
+// TODO check uses_allocator for all types
+
+}  // namespace std

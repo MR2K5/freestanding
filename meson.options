@@ -10,3 +10,10 @@ option(
     value: false,
     description: 'whether the system is multi-core',
 )
+
+option(
+    'platform',
+    type: 'string',
+    value: 'semihosting',
+    description: 'target platform'
+)

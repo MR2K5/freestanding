@@ -1,0 +1,332 @@
+#pragma once
+
+#include <algorithm>
+#include <memory>
+#include <utility>
+#include <vector>
+
+namespace std {
+template<class Key, class Compare = less<Key>, class KeyContainer = vector<Key>> class flat_set {
+public:
+    // types
+    using key_type               = Key;
+    using value_type             = Key;
+    using key_compare            = Compare;
+    using value_compare          = Compare;
+    using reference              = value_type&;
+    using const_reference        = value_type const&;
+    using size_type              = KeyContainer::size_type;
+    using difference_type        = KeyContainer::difference_type;
+    using iterator               = KeyContainer::const_iterator;        // see [container.requirements]
+    using const_iterator         = KeyContainer::const_iterator;  // see [container.requirements]
+    using reverse_iterator       = std::reverse_iterator<iterator>;
+    using const_reverse_iterator = std::reverse_iterator<const_iterator>;
+    using container_type         = KeyContainer;
+
+    // [flat.set.cons], constructors
+    constexpr flat_set(): flat_set(key_compare()) {}
+
+    constexpr flat_set(flat_set const&);
+    constexpr flat_set(flat_set&&);
+    constexpr flat_set& operator=(flat_set const&);
+    constexpr flat_set& operator=(flat_set&&);
+
+    constexpr explicit flat_set(key_compare const& comp): c(), compare(comp) {}
+
+    constexpr explicit flat_set(container_type cont, key_compare const& comp = key_compare())
+        : c(std::move(cont)), compare(comp) {
+        ranges::sort(c, comp);
+        auto [f, l] =
+            ranges::unique(c, std::not_fn(compare));
+        c.erase(f, l);
+    }
+
+    constexpr flat_set(
+        sorted_unique_t, container_type cont, key_compare const& comp = key_compare()
+    )
+        : c(std::move(cont)), compare(comp) {}
+
+    template<class InputIterator>
+    constexpr flat_set(
+        InputIterator first, InputIterator last, key_compare const& comp = key_compare()
+    )
+        : c(), compare(comp) {
+        insert(first, last);
+    }
+
+    template<class InputIterator>
+    constexpr flat_set(
+        sorted_unique_t, InputIterator first, InputIterator last,
+        key_compare const& comp = key_compare()
+    )
+        : c(first, last), compare(comp) {}
+
+    template<ranges::__detail::container_compatible_range<value_type> R>
+    constexpr flat_set(from_range_t, R&& rg)
+        : flat_set(from_range, std::forward<R>(rg), key_compare()) {}
+    template<ranges::__detail::container_compatible_range<value_type> R>
+    constexpr flat_set(from_range_t, R&& rg, key_compare const& comp): flat_set(comp) {
+        insert_range(std::forward<R>(rg));
+    }
+
+    constexpr flat_set(initializer_list<value_type> il, key_compare const& comp = key_compare())
+        : flat_set(il.begin(), il.end(), comp) {}
+
+    constexpr flat_set(
+        sorted_unique_t, initializer_list<value_type> il, key_compare const& comp = key_compare()
+    )
+        : flat_set(sorted_unique, il.begin(), il.end(), comp) {}
+
+    // [flat.set.cons.alloc], constructors with allocators
+
+    template<class Alloc> requires uses_allocator_v<container_type, Alloc>
+    constexpr explicit flat_set(Alloc const& a): flat_set(key_compare(), a) {}
+
+    template<class Alloc> requires uses_allocator_v<container_type, Alloc>
+    constexpr flat_set(key_compare const& comp, Alloc const& a)
+        : c(make_obj_using_allocator<container_type>(a)), compare(comp) {}
+
+    template<class Alloc> requires uses_allocator_v<container_type, Alloc>
+    constexpr flat_set(container_type const& cont, Alloc const& a)
+        : flat_set(cont, key_compare(), a) {}
+
+    template<class Alloc> requires uses_allocator_v<container_type, Alloc>
+    constexpr flat_set(container_type const& cont, key_compare const& comp, Alloc const& a)
+        : c(make_obj_using_allocator<container_type>(a, cont)), compare(comp) {
+        ranges::sort(c, compare);
+        auto [f, l] =
+            ranges::unique(c, [&](auto const& x, auto const& y) { return !compare(x, y); });
+        c.erase(f, l);
+    }
+
+    template<class Alloc> requires uses_allocator_v<container_type, Alloc>
+    constexpr flat_set(sorted_unique_t, container_type const& cont, Alloc const& a)
+        : flat_set(sorted_unique, cont, key_compare(), a) {}
+
+    template<class Alloc> requires uses_allocator_v<container_type, Alloc> constexpr flat_set(
+        sorted_unique_t, container_type const& cont, key_compare const& comp, Alloc const& a
+    )
+        : c(make_obj_using_allocator<container_type>(a, cont)), compare(comp) {}
+
+    template<class Alloc> requires uses_allocator_v<container_type, Alloc>
+    constexpr flat_set(flat_set const& c, Alloc const& a)
+        : c(make_obj_using_allocator<container_type>(a, c)) {}
+
+    template<class Alloc> requires uses_allocator_v<container_type, Alloc>
+    constexpr flat_set(flat_set&& c, Alloc const& a)
+        : c(make_obj_using_allocator<container_type>(a, std::move(c))) {}
+
+    template<class InputIterator, class Alloc> requires uses_allocator_v<container_type, Alloc>
+    constexpr flat_set(InputIterator first, InputIterator last, Alloc const& a)
+        : flat_set(std::move(first), std::move(last), key_compare(), a) {}
+
+    template<class InputIterator, class Alloc> requires uses_allocator_v<container_type, Alloc>
+    constexpr flat_set(
+        InputIterator first, InputIterator last, key_compare const& comp, Alloc const& a
+    )
+        : c(make_obj_using_allocator<container_type>(a)), compare(comp) {
+        insert(std::move(first), std::move(last));
+    }
+
+    template<class InputIterator, class Alloc> requires uses_allocator_v<container_type, Alloc>
+    constexpr flat_set(sorted_unique_t, InputIterator first, InputIterator last, Alloc const& a)
+        : flat_set(sorted_unique, std::move(first), std::move(last), key_compare(), a) {}
+
+    template<class InputIterator, class Alloc> requires uses_allocator_v<container_type, Alloc>
+    constexpr flat_set(
+        sorted_unique_t, InputIterator first, InputIterator last, key_compare const& comp,
+        Alloc const& a
+    )
+        : flat_set(make_obj_using_allocator<container_type>(a, std::move(first), std::move(last))),
+          compare(comp) {}
+
+    template<ranges::__detail::container_compatible_range<value_type> R, class Alloc>
+    constexpr flat_set(from_range_t, R&& rg, Alloc const& a)
+        : flat_set(from_range, FWD(rg), key_compare(), a) {}
+
+    template<ranges::__detail::container_compatible_range<value_type> R, class Alloc>
+    constexpr flat_set(from_range_t, R&& rg, key_compare const& comp, Alloc const& a)
+        : flat_set(comp, a) {
+        insert_range(FWD(rg));
+    }
+
+    template<class Alloc> requires uses_allocator_v<container_type, Alloc>
+    constexpr flat_set(initializer_list<value_type> il, Alloc const& a)
+        : flat_set(il, key_compare(), a) {}
+
+    template<class Alloc> requires uses_allocator_v<container_type, Alloc>
+    constexpr flat_set(initializer_list<value_type> il, key_compare const& comp, Alloc const& a)
+        : flat_set(from_range, il, comp, a) {}
+
+    template<class Alloc> requires uses_allocator_v<container_type, Alloc>
+    constexpr flat_set(sorted_unique_t, initializer_list<value_type> il, Alloc const& a)
+        : flat_set(sorted_unique, il.begin(), il.end(), a) {}
+
+    template<class Alloc> requires uses_allocator_v<container_type, Alloc> constexpr flat_set(
+        sorted_unique_t, initializer_list<value_type> il, key_compare const& comp, Alloc const& a
+    )
+        : flat_set(sorted_unique, il.begin(), il.end(), comp, a) {}
+
+    constexpr flat_set& operator=(initializer_list<value_type>);
+
+    // iterators
+    constexpr iterator begin() noexcept;
+    constexpr const_iterator begin() const noexcept;
+    constexpr iterator end() noexcept;
+    constexpr const_iterator end() const noexcept;
+
+    constexpr reverse_iterator rbegin() noexcept;
+    constexpr const_reverse_iterator rbegin() const noexcept;
+    constexpr reverse_iterator rend() noexcept;
+    constexpr const_reverse_iterator rend() const noexcept;
+
+    constexpr const_iterator cbegin() const noexcept;
+    constexpr const_iterator cend() const noexcept;
+    constexpr const_reverse_iterator crbegin() const noexcept;
+    constexpr const_reverse_iterator crend() const noexcept;
+
+    // capacity
+    constexpr bool empty() const noexcept;
+    constexpr size_type size() const noexcept;
+    constexpr size_type max_size() const noexcept;
+
+    // [flat.set.modifiers], modifiers
+    template<class... Args> constexpr pair<iterator, bool> emplace(Args&&... args);
+    template<class... Args>
+    constexpr iterator emplace_hint(const_iterator position, Args&&... args);
+
+    constexpr pair<iterator, bool> insert(value_type const& x) { return emplace(x); }
+    constexpr pair<iterator, bool> insert(value_type&& x) { return emplace(std::move(x)); }
+    template<class K> constexpr pair<iterator, bool> insert(K&& x);
+    constexpr iterator insert(const_iterator position, value_type const& x) {
+        return emplace_hint(position, x);
+    }
+    constexpr iterator insert(const_iterator position, value_type&& x) {
+        return emplace_hint(position, std::move(x));
+    }
+    template<class K> constexpr iterator insert(const_iterator hint, K&& x);
+
+    template<class InputIterator> constexpr void insert(InputIterator first, InputIterator last);
+    template<class InputIterator>
+    constexpr void insert(sorted_unique_t, InputIterator first, InputIterator last);
+    template<ranges::__detail::container_compatible_range<value_type> R>
+    constexpr void insert_range(R&& rg);
+    template<ranges::__detail::container_compatible_range<value_type> R>
+    constexpr void insert_range(sorted_unique_t, R&& rg);
+
+    constexpr void insert(initializer_list<value_type> il) { insert(il.begin(), il.end()); }
+    constexpr void insert(sorted_unique_t, initializer_list<value_type> il) {
+        insert(sorted_unique, il.begin(), il.end());
+    }
+
+    constexpr container_type extract() &&;
+    constexpr void replace(container_type&&);
+
+    constexpr iterator erase(iterator position) requires(!same_as<iterator, const_iterator>);
+    constexpr iterator erase(const_iterator position);
+    constexpr size_type erase(key_type const& x);
+    template<class K> constexpr size_type erase(K&& x);
+    constexpr iterator erase(const_iterator first, const_iterator last);
+
+    constexpr void swap(flat_set& y) noexcept(see below);
+    constexpr void clear() noexcept;
+
+    // observers
+    constexpr key_compare key_comp() const;
+    constexpr value_compare value_comp() const;
+
+    // set operations
+    constexpr iterator find(key_type const& x);
+    constexpr const_iterator find(key_type const& x) const;
+    template<class K> constexpr iterator find(K const& x);
+    template<class K> constexpr const_iterator find(K const& x) const;
+
+    constexpr size_type count(key_type const& x) const;
+    template<class K> constexpr size_type count(K const& x) const;
+
+    constexpr bool contains(key_type const& x) const;
+    template<class K> constexpr bool contains(K const& x) const;
+
+    constexpr iterator lower_bound(key_type const& x);
+    constexpr const_iterator lower_bound(key_type const& x) const;
+    template<class K> constexpr iterator lower_bound(K const& x);
+    template<class K> constexpr const_iterator lower_bound(K const& x) const;
+
+    constexpr iterator upper_bound(key_type const& x);
+    constexpr const_iterator upper_bound(key_type const& x) const;
+    template<class K> constexpr iterator upper_bound(K const& x);
+    template<class K> constexpr const_iterator upper_bound(K const& x) const;
+
+    constexpr pair<iterator, iterator> equal_range(key_type const& x);
+    constexpr pair<const_iterator, const_iterator> equal_range(key_type const& x) const;
+    template<class K> constexpr pair<iterator, iterator> equal_range(K const& x);
+    template<class K> constexpr pair<const_iterator, const_iterator> equal_range(K const& x) const;
+
+    friend constexpr bool operator==(flat_set const& x, flat_set const& y);
+
+    friend constexpr __synth_three_way_result<value_type>
+    operator<=>(flat_set const& x, flat_set const& y);
+
+    friend constexpr void swap(flat_set& x, flat_set& y) noexcept(noexcept(x.swap(y))) {
+        x.swap(y);
+    }
+
+private:
+    container_type c;     // exposition only
+    key_compare compare;  // exposition only
+};
+
+template<class KeyContainer, class Compare = less<typename KeyContainer::value_type>>
+flat_set(KeyContainer, Compare = Compare())
+    -> flat_set<typename KeyContainer::value_type, Compare, KeyContainer>;
+template<class KeyContainer, class Allocator>
+flat_set(KeyContainer, Allocator) -> flat_set<
+    typename KeyContainer::value_type, less<typename KeyContainer::value_type>, KeyContainer>;
+template<class KeyContainer, class Compare, class Allocator>
+flat_set(KeyContainer, Compare, Allocator)
+    -> flat_set<typename KeyContainer::value_type, Compare, KeyContainer>;
+
+template<class KeyContainer, class Compare = less<typename KeyContainer::value_type>>
+flat_set(sorted_unique_t, KeyContainer, Compare = Compare())
+    -> flat_set<typename KeyContainer::value_type, Compare, KeyContainer>;
+template<class KeyContainer, class Allocator>
+flat_set(sorted_unique_t, KeyContainer, Allocator) -> flat_set<
+    typename KeyContainer::value_type, less<typename KeyContainer::value_type>, KeyContainer>;
+template<class KeyContainer, class Compare, class Allocator>
+flat_set(sorted_unique_t, KeyContainer, Compare, Allocator)
+    -> flat_set<typename KeyContainer::value_type, Compare, KeyContainer>;
+
+template<class InputIterator, class Compare = less<iter_value_t<InputIterator>>>
+flat_set(InputIterator, InputIterator, Compare = Compare())
+    -> flat_set<iter_value_t<InputIterator>, Compare>;
+
+template<class InputIterator, class Compare = less<iter_value_t<InputIterator>>>
+flat_set(sorted_unique_t, InputIterator, InputIterator, Compare = Compare())
+    -> flat_set<iter_value_t<InputIterator>, Compare>;
+
+template<
+    ranges::input_range R, class Compare = less<ranges::range_value_t<R>>,
+    class Allocator = allocator<ranges::range_value_t<R>>>
+flat_set(from_range_t, R&&, Compare = Compare(), Allocator = Allocator()) -> flat_set<
+    ranges::range_value_t<R>, Compare,
+    vector<
+        ranges::range_value_t<R>,
+        typename allocator_traits<Allocator>::template rebind_alloc<ranges::range_value_t<R>>>>;
+
+template<ranges::input_range R, class Allocator>
+flat_set(from_range_t, R&&, Allocator) -> flat_set<
+    ranges::range_value_t<R>, less<ranges::range_value_t<R>>,
+    vector<
+        ranges::range_value_t<R>,
+        typename allocator_traits<Allocator>::template rebind_alloc<ranges::range_value_t<R>>>>;
+
+template<class Key, class Compare = less<Key>>
+flat_set(initializer_list<Key>, Compare = Compare()) -> flat_set<Key, Compare>;
+
+template<class Key, class Compare = less<Key>>
+flat_set(sorted_unique_t, initializer_list<Key>, Compare = Compare()) -> flat_set<Key, Compare>;
+
+template<class Key, class Compare, class KeyContainer, class Allocator>
+struct uses_allocator<flat_set<Key, Compare, KeyContainer>, Allocator>
+    : bool_constant<uses_allocator_v<KeyContainer, Allocator>> {};
+}  // namespace std

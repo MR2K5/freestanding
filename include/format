@@ -6,13 +6,13 @@
 
 namespace std {
 
-extern template struct basic_format_context<std::__fmt_iter_for<char>, char>;
-extern template struct basic_format_parse_context<char>;
+extern template class basic_format_context<std::__fmt_iter_for<char>, char>;
+extern template class basic_format_parse_context<char>;
 extern template struct __detail::__format_buffer_base<char>;
 extern template struct __detail::__format_buffer_to_string<char>;
 extern template struct __detail::__format_buffer_to_string_n<char>;
 extern template struct __detail::__format_buffer_size<char>;
-extern template struct basic_format_args<format_context>;
+extern template class basic_format_args<format_context>;
 extern template void __do_vformat_runtime(__fmt_iter_for<char>, string_view, format_args);
 
 extern template struct __std_format_spec<char>;

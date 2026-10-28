@@ -442,9 +442,9 @@ public:
         } else if constexpr (
             same_as<decay_t<TD>, char_type*> || same_as<decay_t<TD>, char_type const*>
         ) {
-            v = static_cast<char_type const*>(v);
+            value_ = static_cast<char_type const*>(v);
         } else if constexpr (is_void_v<remove_pointer_t<T>> || is_null_pointer_v<T>) {
-            v = static_cast<void const*>(v);
+            value_ = static_cast<void const*>(v);
         } else {
             value_ = handle(v);
         }

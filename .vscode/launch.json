@@ -19,7 +19,8 @@
             "postRunCommands": [
                 "register read pc sp"
             ],
-            "stopOnEntry": true
+            "stopOnEntry": true,
+            "preLaunchTask": "Meson: Build main:executable"
         }
     ]
 }

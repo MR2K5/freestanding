@@ -148,7 +148,7 @@ byte const* dyn_cast_full(dyn_cast_params const& params) {
 void* __dynamic_cast(
     void const* sub, __class_type_info const* src, __class_type_info const* dst,
     std::ptrdiff_t src2dst_offset
-) {
+) noexcept {
     derived_info d_info = derived_info::get(sub);
     dyn_cast_params params{
         d_info.dynamic_type,
@@ -497,9 +497,7 @@ bool __class_type_info::__can_catch(
     return false;
 }
 
-bool __pbase_type_info::__can_catch(
-    type_info const* thrown_type, bool, void*&
-) const noexcept {
+bool __pbase_type_info::__can_catch(type_info const* thrown_type, bool, void*&) const noexcept {
     bool needs_strcmp = this->__flags & (__incomplete_class_mask | __incomplete_mask);
     if (!needs_strcmp) {
         auto thrown_pbase = dynamic_cast<__pbase_type_info const*>(thrown_type);
@@ -603,13 +601,13 @@ bool __pointer_to_member_type_info::__can_catch(
     type_info const* thrown_type, bool is_ref, void*& adjusted
 ) const noexcept {
     if (*thrown_type == typeid(nullptr_t)) {
-        struct X{};
+        struct X {};
         if (dynamic_cast<__function_type_info const*>(__pointee)) {
             constinit static int (X::* const np)() = nullptr;
-            adjusted = const_cast<int (X::**)()>(&np);
+            adjusted                               = const_cast<int (X::**)()>(&np);
         } else {
-            static int X::* const np= nullptr;
-            adjusted = const_cast<int X::**>(&np);
+            static int X::* const np = nullptr;
+            adjusted                 = const_cast<int X::**>(&np);
         }
         return true;
     }
@@ -625,7 +623,9 @@ bool __pointer_to_member_type_info::__can_catch(
     return true;
 }
 
-bool __pointer_to_member_type_info::can_catch_nested(type_info const* thrown_type, bool outer_no_const) const noexcept {
+bool __pointer_to_member_type_info::can_catch_nested(
+    type_info const* thrown_type, bool outer_no_const
+) const noexcept {
     if (outer_no_const) return *this == *thrown_type;
 
     auto thrown_pmem = dynamic_cast<__pointer_to_member_type_info const*>(thrown_type);
@@ -633,7 +633,7 @@ bool __pointer_to_member_type_info::can_catch_nested(type_info const* thrown_typ
 
     if (~__flags & thrown_pmem->__flags & (__const_mask | __volatile_mask)) return false;
     if ((__flags ^ thrown_pmem->__flags) & __noexcept_mask) return false;
-    
+
     return *__pointee == *thrown_pmem->__pointee && *__context == *thrown_pmem->__context;
 }
 

@@ -7,12 +7,19 @@ project(
     meson_version: '>=1.11',
 )
 
+std_compile_args = [
+    '-ffreestanding',
+    '-nostdlib',
+    '-nostdinc',
+]
+
 add_project_arguments(
     '-Wno-gcc-compat',
     '-Wno-c11-extensions',
     '-Wno-c99-extensions',
     '-Wno-user-defined-literals',
     '-gdwarf-4',
+    std_compile_args,
     language: 'cpp',
 )
 
@@ -31,7 +38,8 @@ conf_data.set10('_STD_HAS_THREADS', get_option('has_threads'))
 config_h = configure_file(output: '__autoconfig.hpp', configuration: conf_data)
 
 if get_option('has_heap')
-    tlsf = subproject('tlsf')
+    tlsf = subproject('tlsf',
+    default_options: ['c_std=23'])
 endif
 
 subdir('src')

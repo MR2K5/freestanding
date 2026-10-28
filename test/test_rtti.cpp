@@ -2,7 +2,7 @@
 #include <type_traits>
 #include <typeinfo>
 
-#include <tests.hpp>
+#include "tests.hpp"
 
 // --- ABI Hook Setup ---
 namespace __cxxabiv1 {
@@ -11,7 +11,7 @@ class __class_type_info;
 extern "C" void* __dynamic_cast(
     void const* sub, __class_type_info const* src, __class_type_info const* dst,
     std::ptrdiff_t src2dst_offset
-);
+) noexcept;
 }  // namespace __cxxabiv1
 
 // Wrapper to map standard C++ types to your custom ABI function
