@@ -63,6 +63,9 @@ qsort(void* ptr, size_t count, size_t size, int (*comp)(void const*, void const*
 [[gnu::nothrow]] void __debug_print(char const* s);
 [[gnu::nothrow]] void __debug_print_n(char const* s, size_t len);
 
+[[gnu::nothrow]] void __init_tls();
+[[gnu::nothrow]] void* __get_tls_addr();
+
 #define alloca(n)                __builtin_alloca(n)
 #define aligned_alloca(align, n) __builtin_alloca_with_align(n, align)
 

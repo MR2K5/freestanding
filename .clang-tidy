@@ -1,0 +1,25 @@
+---
+Checks: >
+  -*,
+  clang-analyzer-core.*,
+  clang-analyzer-cplusplus.*,
+  
+  bugprone-*,
+  -bugprone-std-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-reserved-identifier,
+  -bugprone-signed-bitwise,
+  -bugprone-macro-parentheses,
+  -bugprone-branch-clone,
+
+  misc-static-assert,
+  misc-static-initialization-cycle,
+
+  moderinze-*,
+  -modernize-avoid-*,
+
+  clang-analyzer-*
+
+CheckOptions:
+  cppcoreguidelines-narrowing-conversions.WarnOnEquivalentBitWidth: false
+  bugprone-narrowing-conversions.WarnOnEquivalentBitWidth: false

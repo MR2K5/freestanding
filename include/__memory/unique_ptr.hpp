@@ -18,7 +18,7 @@ template<class T> struct default_delete {
     constexpr default_delete(default_delete<U> const&) noexcept {}
 
     constexpr void operator()(T* ptr) const noexcept {
-        static_assert(sizeof(T) > 0, "Calling delete on incomplete type is undefined");
+        static_assert(sizeof(T) == sizeof(T), "Calling delete on incomplete type is undefined");
         delete ptr;
     }
 };
@@ -29,7 +29,7 @@ template<class T> struct default_delete<T[]> {
 
     template<class U> requires convertible_to<U (*)[], T (*)[]>
     constexpr void operator()(U* ptr) const noexcept {
-        static_assert(sizeof(U) > 0, "Calling delete on incomplete type is undefined");
+        static_assert(sizeof(U) == sizeof(U), "Calling delete on incomplete type is undefined");
         delete[] ptr;
     }
 };

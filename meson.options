@@ -17,3 +17,10 @@ option(
     value: 'semihosting',
     description: 'target platform'
 )
+
+option(
+    'enable_tests',
+    type: 'boolean',
+    value: true,
+    description: 'build tests'
+)

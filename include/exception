@@ -49,6 +49,9 @@ class exception_ptr {
 public:
     constexpr exception_ptr() = default;
     constexpr exception_ptr(nullptr_t) noexcept {}
+    constexpr ~exception_ptr() {
+        if (ptr_) abi::__cxa_decrement_exception_refcount(ptr_);
+    }
 
     friend constexpr bool
     operator==(exception_ptr const& a, exception_ptr const& b) noexcept = default;
@@ -81,13 +84,15 @@ public:
         ptr_     = tmp;
     }
 
-    void* __get() const noexcept { return ptr_; }
+    abi::__cxa_exception* __get() const noexcept { return ptr_; }
+
+    // BUG armv7 needs to be updated to use __cxa_exception*
 
 private:
-    constexpr exception_ptr(void* p) noexcept: ptr_(p) {}
+    constexpr exception_ptr(abi::__cxa_exception* p) noexcept: ptr_(p) {}
     friend exception_ptr current_exception() noexcept;
 
-    void* ptr_ = nullptr;
+    abi::__cxa_exception* ptr_ = nullptr;
 };
 
 exception_ptr current_exception() noexcept;

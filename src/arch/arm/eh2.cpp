@@ -623,7 +623,7 @@ std::exception_ptr std::current_exception() noexcept {
     }
 
     abi::__cxa_increment_exception_refcount(top->exception);
-    return exception_ptr(top->exception);
+    return exception_ptr(top);
 }
 
 void std::rethrow_exception(exception_ptr p) {

@@ -1,4 +1,5 @@
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <debugging>
 #include <platform.hpp>
@@ -123,31 +124,48 @@ inline constexpr intptr_t syscall_table[static_cast<size_t>(Syscall::count_)] = 
 
 #endif
 
-static long syscall_impl(
+static intptr_t syscall_impl(
     intptr_t id, intptr_t n0 = 0, intptr_t n1 = 0, intptr_t n2 = 0, intptr_t n3 = 0,
     intptr_t n4 = 0, intptr_t n5 = 0
 ) noexcept {
 #ifdef __x86_64__
-#error
+    register intptr_t rax asm("rax") = id;
+    register intptr_t r0 asm("rdi")  = n0;
+    register intptr_t r1 asm("rsi")  = n1;
+    register intptr_t r2 asm("rdx")  = n2;
+    register intptr_t r3 asm("r10")  = n3;
+    register intptr_t r4 asm("r8")   = n4;
+    register intptr_t r5 asm("r9")   = n5;
+    asm volatile(R"(
+    syscall
+)"
+                 : "+r"(rax)
+                 : "r"(r0), "r"(r1), "r"(r2), "r"(r3), "r"(r4), "r"(r5)
+                 : "memory", "r11", "rcx");
+    return rax;
 #elifdef __arch64__
-#error
+#  error
 #elifdef __riscv
-#error
+#  error
 #elifdef __arm__
-    register intptr_t r7 asm("r7") = id;
+    register intptr_t r7 asm("r8") = id;
     register intptr_t r0 asm("r0") = n0;
     register intptr_t r1 asm("r1") = n1;
     register intptr_t r2 asm("r2") = n2;
     register intptr_t r3 asm("r3") = n3;
     register intptr_t r4 asm("r4") = n4;
     register intptr_t r5 asm("r5") = n5;
-    asm volatile("svc %0"
+    asm volatile(R"(
+        mov r6, r7
+        mov r7, r8
+        svc %[imm]
+        mov r7, r6)"
                  : "+r"(r0)
-                 : "i"(0), "r"(r7), "r"(r1), "r"(r2), "r"(r3), "r"(r4), "r"(r5)
-                 : "memory");
+                 : [imm] "i"(0), "r"(r7), "r"(r1), "r"(r2), "r"(r3), "r"(r4), "r"(r5)
+                 : "memory", "r6");
     return r0;
 #elifdef __i386__
-#error
+#  error
 #endif
 }
 
@@ -163,7 +181,11 @@ extern "C" void __debug_print(char const* s) noexcept {
     syscall(Syscall::write, 1, s, std::strlen(s));
 }
 
-void _Exit(int r) {
+extern "C" void __debug_print_n(char const* s, size_t len) noexcept {
+    syscall(Syscall::write, 1, s, len);
+}
+
+void _Exit(int r) noexcept {
     syscall(Syscall::exit_group, r);
     std::unreachable();
 }

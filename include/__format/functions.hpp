@@ -15,10 +15,8 @@ namespace std {
 // on_text is called to output raw text (string_view/Char)
 // on_format is called with the arg id of the argument to be formatted
 template<class Char>
-constexpr void __do_vformat(
-    basic_format_parse_context<Char>& pc, auto&& on_text,
-    auto&& on_format
-) {
+constexpr void
+__do_vformat(basic_format_parse_context<Char>& pc, auto&& on_text, auto&& on_format) {
     auto beg = pc.begin();
     auto end = pc.end();
     while (1) {
@@ -156,15 +154,18 @@ template<class Char, class T> consteval auto __arg_to_formatter_type() noexcept 
 
 template<class... Args, class Char>
 consteval void __do_vformat_compiletime_check(basic_string_view<Char> fmt) {
-    static constexpr std::array arg_types = {__arg_type_to_enum<Char, Args>()...};
+    static constexpr std::array<__detail::__dynamic_types, sizeof...(Args)> arg_types = {
+        __arg_type_to_enum<Char, Args>()...
+    };
     constexpr auto checker = [](size_t id, __detail::__dynamic_types allowed) consteval -> bool {
         return to_underlying(arg_types[id]) & to_underlying(allowed);
     };
 
-    static constexpr std::array parse_funcs = {+[](basic_format_parse_context<Char>& pc) {
-        formatter<typename decltype(__arg_to_formatter_type<Char, Args>())::type, Char> f;
-        pc.advance_to(f.parse(pc));
-    }...};
+    static constexpr std::array<void (*)(basic_format_parse_context<Char>&), sizeof...(Args)>
+        parse_funcs = {+[](basic_format_parse_context<Char>& pc) {
+            formatter<typename decltype(__arg_to_formatter_type<Char, Args>())::type, Char> f;
+            pc.advance_to(f.parse(pc));
+        }...};
 
     basic_format_parse_context<Char> pc(fmt, sizeof...(Args), +checker);
     __do_vformat(pc, [](auto) noexcept {}, [&](size_t id) { parse_funcs[id](pc); });

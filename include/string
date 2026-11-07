@@ -265,6 +265,8 @@ public:
         auto can_steal = pocma || alloc_always_equal || alloc_ == o.alloc_;
         auto can_reuse = !pocma || alloc_always_equal || alloc_ == o.alloc_;
 
+        auto oalloc = o.alloc_;
+
         if (can_steal && !o.__is_short()) {
             // Always steal when possible
             __move_long(std::move(o));
@@ -281,7 +283,7 @@ public:
             basic_string tmp(std::move(o), pocma ? o.alloc_ : alloc_);
             __move_long(std::move(tmp));
         }
-        if constexpr (pocma) alloc_ = std::move(o.alloc_);
+        if constexpr (pocma) alloc_ = std::move(oalloc);
         return *this;
     }
 

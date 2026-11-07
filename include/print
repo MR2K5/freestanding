@@ -2,6 +2,7 @@
 
 #include <cstdlib>
 #include <format>
+#include <platform.hpp>
 #include <type_traits>
 
 namespace std {
@@ -38,6 +39,10 @@ template<class... As> void print(type_identity_t<format_string<As...>> fmt, As&&
 
 template<class... As> void println(type_identity_t<format_string<As...>> fmt, As&&... as) {
     __detail::__do_print<true>(fmt.get(), make_format_args(as...));
+}
+
+inline void println() {
+    __debug_print_n("\n", 1);
 }
 
 }  // namespace std

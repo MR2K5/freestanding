@@ -108,7 +108,7 @@ public:
         is_active = u.is_active;
     }
 
-    constexpr ~optional() requires is_trivially_destructible_v<T> = default;
+    constexpr ~optional() requires __c_is_trivially_destructible<T> = default;
     constexpr ~optional() {
         if (is_active) val.~T();
     }
@@ -116,17 +116,18 @@ public:
     constexpr optional& operator=(nullopt_t) noexcept {
         if (is_active) val.~T();
         is_active = false;
+        return *this;
     }
 
     constexpr optional& operator=(optional const&) = delete;
     constexpr optional& operator=(optional const&)
-        requires is_copy_constructible_v<T> && is_copy_assignable_v<T>
-                  && is_trivially_copy_constructible_v<T> && is_trivially_copy_assignable_v<T>
+        requires __c_is_copy_constructible<T> && __c_is_copy_assignable<T>
+                  && __c_is_trivially_copy_constructible<T> && __c_is_trivially_copy_assignable<T>
         = default;
 
     constexpr optional& operator=(optional const& o) noexcept(
         is_nothrow_copy_constructible_v<T> && is_nothrow_copy_assignable_v<T>
-    ) requires is_copy_constructible_v<T> && is_copy_assignable_v<T> {
+    ) requires __c_is_copy_constructible<T> && __c_is_copy_assignable<T> {
         if (is_active) {
             if (o.is_active) {
                 val = o.val;
@@ -142,13 +143,13 @@ public:
 
     constexpr optional& operator=(optional&&) = delete;
     constexpr optional& operator=(optional&&)
-        requires is_move_constructible_v<T> && is_move_assignable_v<T>
-                  && is_trivially_move_constructible_v<T> && is_trivially_move_assignable_v<T>
+        requires __c_is_move_constructible<T> && __c_is_move_assignable<T>
+                  && __c_is_trivially_move_constructible<T> && __c_is_trivially_move_assignable<T>
         = default;
 
     constexpr optional& operator=(optional&& o) noexcept(
         is_nothrow_move_assignable_v<T> && is_nothrow_move_constructible_v<T>
-    ) requires is_move_constructible_v<T> && is_move_assignable_v<T> {
+    ) requires __c_is_move_constructible<T> && __c_is_move_assignable<T> {
         if (is_active) {
             if (o.is_active) {
                 val = std::move(o.val);
@@ -264,7 +265,7 @@ public:
     constexpr explicit operator bool() const noexcept { return is_active; }
     constexpr bool has_value() const noexcept { return is_active; }
 
-#ifdef _STL_HAS_EH
+#ifdef _STD_HAS_EH
     constexpr T const& value() const& {
         if (!has_value()) _THROW(bad_optional_access());
         return **this;

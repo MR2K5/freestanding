@@ -38,7 +38,7 @@ constexpr to_chars_result to_chars(char* first, char* last, T val, int base = 10
     if (first == last) return {last, errc::value_too_large};
 
     char* save = first;
-    while (val) {
+    do {
         char dg = char(val % base);
         if (dg < 10)
             dg += '0';
@@ -48,7 +48,8 @@ constexpr to_chars_result to_chars(char* first, char* last, T val, int base = 10
         val      /= base;
 
         if (first == last) return {last, errc::value_too_large};
-    }
+    } while (val);
+    
     ranges::reverse(save, first);
     return {first, errc()};
 }

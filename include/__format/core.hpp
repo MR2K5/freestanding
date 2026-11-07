@@ -2,7 +2,6 @@
 
 #include <__algorithm/mutating.hpp>
 #include <__config.hpp>
-#include <charconv>
 #include <concepts>
 #include <cstddef>
 #include <stdexcept>
@@ -235,7 +234,8 @@ private:
     }
 };
 
-enum class __dynamic_types {
+enum class [[clang::enum_extensibility(closed)]] __dynamic_types {
+    none,
     bool_               = 1,
     char_type_          = 2,
     int_                = 4,
@@ -248,7 +248,7 @@ enum class __dynamic_types {
     char_type_cptr_     = 512,
     basic_string_view_  = 1024,
     void_cptr_          = 2048,
-    invalid = 4096,
+    invalid             = 4096,
 };
 
 constexpr __dynamic_types& operator|=(__dynamic_types& a, __dynamic_types b) noexcept {
@@ -288,9 +288,12 @@ template<class CT, class... Ts> consteval __dynamic_types __format_types_to_enum
     return res;
 }
 
-constexpr void __not_constexpr(char const* msg) noexcept {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wexceptions"
+constexpr void __not_constexpr(char const* msg) noexcept { // NOLINT
     if consteval { _THROW(msg); }
 }
+#pragma clang diagnostic pop
 
 }  // namespace __detail
 
@@ -307,8 +310,7 @@ private:
     indexing indexing_  = unknown;
     size_t next_arg_id_ = 0;
 
-    using dynamic_spec_checker =
-        bool (*)(size_t id, __detail::__dynamic_types types);
+    using dynamic_spec_checker    = bool (*)(size_t id, __detail::__dynamic_types types);
     size_t num_args_              = 0;
     dynamic_spec_checker checker_ = nullptr;
 
@@ -419,7 +421,7 @@ public:
         static_assert(__formattable_with<T, Ctx>);
         using TD = remove_const_t<T>;
 
-        if constexpr (same_as<bool, TD>) {
+        if constexpr (same_as<bool, TD>) { // NOLINT
             value_ = v;
         } else if constexpr (same_as<TD, char> && same_as<char_type, wchar_t>) {
             value_ = static_cast<wchar_t>(static_cast<unsigned char>(v));
@@ -553,5 +555,9 @@ template<class... As>
 constexpr __format_arg_store<wformat_context, As...> make_wformat_args(As&... as) {
     return make_format_args<wformat_context>(as...);
 }
+
+template<class T, class charT>
+concept formattable =
+    __formattable_with<remove_reference_t<T>, basic_format_context<__fmt_iter_for<charT>, charT>>;
 
 }  // namespace std

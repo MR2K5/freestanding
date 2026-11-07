@@ -168,7 +168,7 @@ constexpr decltype(auto) __do_variant_indexed_visit(index_sequence<Is...>, F&& f
 
 template<class Visit, class... Vs> requires(sizeof...(Vs) > 0)
 constexpr decltype(auto) __indexed_visit(Visit&& vis, Vs&&... vs) {
-    return __do_variant_indexed_visit(index_sequence_for<Vs...>(), FWD(vis), vs...);
+    return __do_variant_indexed_visit(index_sequence_for<Vs...>(), FWD(vis), FWD(vs)...);
 }
 template<class From, class T, size_t I> struct __variant_overload_leaf {
     integral_constant<size_t, I> operator()(T) const requires requires(From&& t) {

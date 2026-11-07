@@ -19,6 +19,20 @@
     . = ALIGN(4);
 } > FLASH
 
+.eh_frame_hdr : ALIGN(4) {
+    __eh_frame_hdr = .;
+    KEEP(*(.eh_frame_hdr))
+    *(.eh_frame_hdr.*)
+    __eh_frame_hdr_end = .;
+} > FLASH
+
+.eh_frame : ALIGN(8) {
+    __eh_frame_start = .;
+    KEEP(*(.eh_frame))
+    *(.eh_frame.*)
+    __eh_frame_end = .;
+} > FLASH
+
 /* C++ Static Constructors table */
 .init_array :
 {
@@ -36,12 +50,9 @@
     __fini_array_start = .;
     KEEP(*(SORT_BY_INIT_PRIORITY(.fini_array.*)))
     KEEP(*(.fini_array*))
-    __init_array_end = .;
+    __fini_array_end = .;
     . = ALIGN(4);
 } > FLASH
-
-/* Used by startup.cpp to copy initial values from ROM to RAM */
-__data_load = LOADADDR(.data);
 
 /* Initialized data placed in RAM, stored in FLASH */
 .data :
@@ -53,6 +64,8 @@ __data_load = LOADADDR(.data);
     . = ALIGN(4);
     __data_end = .;
 } > RAM AT > FLASH
+
+
 
 /* TLS Initialized Data Template */
 .tdata : ALIGN(4)
@@ -84,7 +97,7 @@ __tdata_load = LOADADDR(.tdata);
     __bss_end = .;
 } > RAM
 
-    .heap (NOLOAD) : ALIGN(8) {
+.heap (NOLOAD) : ALIGN(8) {
     __heap_start = .;
     . += _heap_size;
     __heap_end = .;

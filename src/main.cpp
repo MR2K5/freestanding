@@ -1,18 +1,16 @@
-
-
 #include <__format/functions.hpp>
-#include <format>
-#include <print>
-#include <string>
-#include <type_traits>
 
-long long volatile write = 0;
-long long volatile r2    = 65;
-long long volatile r1    = 45;
+static void test() {
+    throw 1;
+}
 
 extern "C" int main() {
 
-    std::print("Hello {}!", "World!");
+    try {
+        test();
+    } catch (void*) { return 2; } catch (long i) {
+        return i;
+    }
 
     return 0;
 }

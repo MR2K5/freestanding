@@ -4,6 +4,7 @@
     // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
     "version": "0.2.0",
     "configurations": [
+        
         {
             "type": "lldb-dap",
             "request": "launch",
@@ -21,6 +22,32 @@
             ],
             "stopOnEntry": true,
             "preLaunchTask": "Meson: Build main:executable"
+        },
+        {
+            "type": "lldb-dap",
+            "request": "launch",
+            "name": "Launch",
+            "program": "${workspaceFolder}/build-x64/main",
+            "cwd": "${workspaceFolder}",
+            "initCommands": [
+                "settings set target.process.thread.step-avoid-regexp \"\""
+            ],
+            "preLaunchTask": "Meson: Build main:executable",
+            "stopOnEntry": true
+        }
+
+        ,{
+            "type": "lldb-dap",
+            "request": "launch",
+            "name": "gtest list tests",
+            "program": "${workspaceFolder}/build-x64/test/test_exception",
+            "args": ["--gtest_filter=*CurrentExceptionInNested*"],
+            "cwd": "${workspaceFolder}",
+            "initCommands": [
+                "settings set target.process.thread.step-avoid-regexp \"\""
+            ],
+            "preLaunchTask": "Meson: Build main:executable",
+            "stopOnEntry": true
         }
     ]
 }

@@ -3,6 +3,7 @@
 #include <__algorithm/mutating.hpp>
 #include <__format/core.hpp>
 #include <cassert>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -443,6 +444,7 @@ template<class Ch, class Out> constexpr size_t __escape_char(Ch ch, Ch delimeter
         *out++ = Ch('\\');
         *out++ = Ch('\\');
         return 2;
+    default: break;
     }
 
     if (0x20 <= ch && ch <= 0x7E) {
@@ -517,7 +519,7 @@ constexpr Out __format_string(
         chars_len = __estimate_width(sv);
     }
 
-    chars_len = std::max(precision, chars_len);
+    chars_len = std::max<size_t>(precision, chars_len);
 
     auto align              = spec.align == align_dir::none ? align_dir::after : spec.align;
     size_t const width      = spec.get_width(ctx);
@@ -678,8 +680,7 @@ template<class T, class Char> requires floating_point<T> struct formatter<T, Cha
         return r;
     }
 
-    template<class Out>
-    constexpr Out format(T const& t, basic_format_context<Out, Char>& ctx) const {
+    template<class Out> constexpr Out format(T const&, basic_format_context<Out, Char>&) const {
         assert(false);
         // return __format_string(spec, basic_string_view<Ch>(t), ctx);
     }

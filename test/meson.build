@@ -29,5 +29,35 @@
 #     test('rtti', test_rtti)
 # endif
 
-test_string = executable('test-string', sources: 'test_string.cpp', dependencies: std_dep)
-test('string', test_string)
+if get_option('enable_tests') == false
+    subdir_done()
+endif
+
+host_ld = files('host.ld')
+
+test_dep = declare_dependency(
+    dependencies: std_dep,
+    link_args: '-Wl,-T' + host_ld[0].full_path(),
+    sources: files('../src/x64-crt0.cpp'),
+)
+
+test_cases = ['test_string', 'test_optional']
+
+if get_option('cpp_rtti')
+    test_cases += 'test_rtti'
+endif
+
+if get_option('cpp_eh') == 'default'
+    test_cases += 'test_exception'
+endif
+
+foreach t : test_cases
+    elf = executable(
+        t,
+        sources: files(t + '.cpp'),
+        dependencies: test_dep,
+        link_depends: host_ld,
+    )
+
+    test(t, elf, protocol: 'gtest')
+endforeach

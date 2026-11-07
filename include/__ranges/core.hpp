@@ -6,8 +6,8 @@
 #include <__iterator/adaptors.hpp>
 #include <__iterator/concepts.hpp>
 #include <__iterator/const_iterator.hpp>
-#include <__memory/base.hpp>
 #include <__memory/allocator.hpp>
+#include <__memory/base.hpp>
 #include <cassert>
 #include <concepts>
 #include <cstddef>
@@ -59,7 +59,7 @@ void begin() = delete;
 struct __begin_fn {
     template<class T> requires is_array_v<remove_cvref_t<T>>
     static constexpr input_or_output_iterator auto __impl(T&& t, __priority_tag<2>) noexcept {
-        static_assert(sizeof(T) > 0, "ranges::begin() passed array of incomplete type");
+        static_assert(sizeof(T) == sizeof(T), "ranges::begin() passed array of incomplete type");
         return t + 0;
     }
 
@@ -99,7 +99,7 @@ void end() = delete;
 struct __end_fn {
     template<class T> requires is_bounded_array_v<remove_cvref_t<T>>
     static constexpr sentinel_for<iterator_t<T>> auto __impl(T&& t, __priority_tag<2>) noexcept {
-        static_assert(sizeof(T) > 0, "ranges::end() passed array of incomplete type");
+        static_assert(sizeof(T) == sizeof(T), "ranges::end() passed array of incomplete type");
         return t + extent_v<remove_cvref_t<T>>;
     }
 
@@ -492,6 +492,9 @@ template<class D> requires is_class_v<D> && same_as<D, remove_cv_t<D>> class vie
     constexpr D const& derived() const& noexcept { return static_cast<D const&>(*this); }
     constexpr D const&& derived() const&& noexcept { return static_cast<D const&&>(*this); }
 
+protected:
+    ~view_interface() = default;
+
 public:
     constexpr bool empty() requires sized_range<D> || forward_range<D> {
         if constexpr (sized_range<D>) {
@@ -644,7 +647,10 @@ template<class T>
 constexpr bool enable_borrowed_range<owning_view<T>> = enable_borrowed_range<T>;
 
 template<class D> requires is_object_v<D> && same_as<D, remove_cv_t<D>>
-class range_adaptor_closure {};
+class range_adaptor_closure {
+protected:
+    ~range_adaptor_closure() = default;
+};
 template<class Fn>
 struct __range_adaptor_closure_fn: Fn, range_adaptor_closure<__range_adaptor_closure_fn<Fn>> {
     constexpr explicit __range_adaptor_closure_fn(Fn&& fn): Fn(std::move(fn)) {}
@@ -759,7 +765,7 @@ concept container_compatible_range =
 
 template<class T> requires is_object_v<T> class empty_view: public view_interface<empty_view<T>> {
 public:
-using __value_type = T;
+    using __value_type = T;
     static constexpr T* begin() noexcept { return nullptr; }
     static constexpr T* end() noexcept { return nullptr; }
     static constexpr T* data() noexcept { return nullptr; }
@@ -767,8 +773,7 @@ using __value_type = T;
     static constexpr bool empty() noexcept { return true; }
 };
 
-  template<class T>
-    constexpr bool enable_borrowed_range<empty_view<T>> = true;
+template<class T> constexpr bool enable_borrowed_range<empty_view<T>> = true;
 
 namespace views {
 template<class T> inline constexpr empty_view<T> empty;
@@ -780,13 +785,12 @@ template<class T> constexpr T __div_ceil(T x, T y) noexcept {
     return result;
 }
 
-template< range R, class Allocator = std::allocator<std::byte> >
-struct elements_of {
+template<range R, class Allocator = std::allocator<std::byte>> struct elements_of {
     [[no_unique_address]] R range;
     [[no_unique_address]] Allocator allocator;
 };
 
-template< class R, class Allocator = std::allocator<std::byte> >
-elements_of( R&&, Allocator = Allocator() ) -> elements_of<R&&, Allocator>;
+template<class R, class Allocator = std::allocator<std::byte>>
+elements_of(R&&, Allocator = Allocator()) -> elements_of<R&&, Allocator>;
 
 }  // namespace std::ranges

@@ -2,11 +2,74 @@
 
 #include <stdint.h>
 
-#if defined (__arm__)
-
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+#ifndef __arm__
+
+typedef enum {
+    _URC_NO_REASON                = 0,
+    _URC_FOREIGN_EXCEPTION_CAUGHT = 1,
+    _URC_FATAL_PHASE2_ERROR       = 2,
+    _URC_FATAL_PHASE1_ERROR       = 3,
+    _URC_NORMAL_STOP              = 4,
+    _URC_END_OF_STACK             = 5,
+    _URC_HANDLER_FOUND            = 6,
+    _URC_INSTALL_CONTEXT          = 7,
+    _URC_CONTINUE_UNWIND          = 8
+} _Unwind_Reason_Code;
+
+typedef void (*_Unwind_Exception_Cleanup_Fn)(
+    _Unwind_Reason_Code reason, struct _Unwind_Exception* exc
+);
+
+struct _Unwind_Exception {
+    uint64_t exception_class;
+    _Unwind_Exception_Cleanup_Fn exception_cleanup;
+    uint64_t private_1;
+    uint64_t private_2;
+};
+
+typedef int _Unwind_Action;
+static _Unwind_Action const _UA_SEARCH_PHASE  = 1;
+static _Unwind_Action const _UA_CLEANUP_PHASE = 2;
+static _Unwind_Action const _UA_HANDLER_FRAME = 4;
+static _Unwind_Action const _UA_FORCE_UNWIND  = 8;
+
+struct _Unwind_Context;
+
+_Unwind_Reason_Code _Unwind_RaiseException(struct _Unwind_Exception* exception_object);
+
+typedef _Unwind_Reason_Code (*_Unwind_Stop_Fn)(
+    int version, _Unwind_Action actions, uint64_t exceptionClass,
+    struct _Unwind_Exception* exceptionObject, struct _Unwind_Context* context, void* stop_parameter
+);
+
+_Unwind_Reason_Code _Unwind_ForcedUnwind(
+    struct _Unwind_Exception* exception_object, _Unwind_Stop_Fn stop, void* stop_parameter
+);
+
+[[noreturn]] void _Unwind_Resume(struct _Unwind_Exception* exception_object);
+
+[[gnu::nothrow]] void _Unwind_DeleteException(struct _Unwind_Exception* exception_object);
+
+[[gnu::nothrow]] uint64_t _Unwind_GetGR(struct _Unwind_Context* context, int index);
+[[gnu::nothrow]] void _Unwind_SetGR(struct _Unwind_Context* context, int index, uint64_t new_value);
+
+[[gnu::nothrow]] uint64_t _Unwind_GetIP(struct _Unwind_Context* context);
+[[gnu::nothrow]] void _Unwind_SetIP(struct _Unwind_Context* context, uint64_t new_value);
+
+[[gnu::nothrow]] uintptr_t _Unwind_GetLanguageSpecificData(struct _Unwind_Context* context);
+[[gnu::nothrow]] uint64_t _Unwind_GetRegionStart(struct _Unwind_Context* context);
+[[gnu::nothrow]] uintptr_t _Unwind_GetCFA(struct _Unwind_Context* context);
+
+typedef _Unwind_Reason_Code (*__personality_routine)(
+    int version, _Unwind_Action actions, uint64_t exceptionClass,
+    struct _Unwind_Exception* exceptionObject, struct _Unwind_Context* context
+);
+
+#else
 
 typedef enum {
     _URC_OK                       = 0, /* operation completed successfully */
@@ -33,11 +96,11 @@ typedef struct _Unwind_Control_Block {
 
     /* Unwinder cache, private fields for the unwinder's use */
     struct {
-        uint32_t reserved1; /* init reserved1 to 0, then don't touch. We cache the pr when
-                               installing a ctx and read it after resume */
-        uint32_t reserved2; /* Stores VRS[15] (pc) in phase 2 */
-        uint32_t reserved3; // Used for catching foreign exceptions in c++
-        uint32_t reserved4; // next_cleanup pointer
+        uint32_t reserved1;  /* init reserved1 to 0, then don't touch. We cache the pr when
+                                installing a ctx and read it after resume */
+        uint32_t reserved2;  /* Stores VRS[15] (pc) in phase 2 */
+        uint32_t reserved3;  // Used for catching foreign exceptions in c++
+        uint32_t reserved4;  // next_cleanup pointer
         uint32_t reserved5;
     } unwinder_cache;
 
@@ -106,17 +169,19 @@ typedef _Unwind_Reason_Code (*PersonalityRoutine)(
 );
 
 extern "C" {
-_Unwind_Reason_Code
-__aeabi_unwind_cpp_pr0(_Unwind_State state, _Unwind_Control_Block* ucbp, _Unwind_Context* context) noexcept;
-_Unwind_Reason_Code
-__aeabi_unwind_cpp_pr1(_Unwind_State state, _Unwind_Control_Block* ucbp, _Unwind_Context* context) noexcept;
-_Unwind_Reason_Code
-__aeabi_unwind_cpp_pr2(_Unwind_State state, _Unwind_Control_Block* ucbp, _Unwind_Context* context) noexcept;
+_Unwind_Reason_Code __aeabi_unwind_cpp_pr0(
+    _Unwind_State state, _Unwind_Control_Block* ucbp, _Unwind_Context* context
+) noexcept;
+_Unwind_Reason_Code __aeabi_unwind_cpp_pr1(
+    _Unwind_State state, _Unwind_Control_Block* ucbp, _Unwind_Context* context
+) noexcept;
+_Unwind_Reason_Code __aeabi_unwind_cpp_pr2(
+    _Unwind_State state, _Unwind_Control_Block* ucbp, _Unwind_Context* context
+) noexcept;
 }
 
+#endif
 
 #ifdef __cplusplus
 }
-#endif
-
 #endif

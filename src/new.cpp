@@ -25,7 +25,7 @@ new_handler get_new_handler() noexcept {
 extern "C" {
 #if _STD_HAS_HEAP
 
-static tlsf_t tlsf_;
+constinit inline tlsf_t tlsf_;
 
 void __std_init_heap(void* ptr, size_t size) noexcept {
     tlsf_ = tlsf_create_with_pool(ptr, size);

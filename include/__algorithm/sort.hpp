@@ -245,7 +245,7 @@ inline constexpr struct __sort_fn {
             );
         };
 
-        size_t depth_limit = 2 * (std::bit_width(static_cast<size_t>(len)) - 1);
+        size_t depth_limit = 2ull * (std::bit_width(static_cast<size_t>(len)) - 1);
 
         __detail::__introsort(
             first, end_it, depth_limit, std::ref(comp), std::ref(proj), std::ref(cmp)

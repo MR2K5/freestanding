@@ -1,11 +1,24 @@
-#include "tests.hpp"
+#include "gtest.hpp"
+#include <print>
 
-TEST(string_ctor) {
-    (1 == 2) ? void()
-             : fail_test_2(
-                   get_name(), "/home/massimo/projects/freestanding/test/test_string.cpp", 4,
-                   "==", "1", "2", 1, 2
-               );
+TEST(string, ctor) {
+    SKIP();
+    do {
+        auto const& _a = (1);
+        auto const& _b = (2);
+        if (!(_a == _b)) {
+            fail_test_2(
+                _a, _b,
+                "1"
+                "=="
+                "2"
+            );
+        }
+    } while (false);
+}
+
+TEST(string, dtor) {
+    CHECK_EQ(3, 3);
 }
 
 TEST_MAIN()

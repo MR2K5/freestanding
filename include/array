@@ -61,7 +61,7 @@ public:
         return arr_[n];
     }
     constexpr T const& at(size_t n) const {
-        if (n >= N) std::out_of_range("");
+        if (n >= N) throw std::out_of_range("");
         return arr_[n];
     }
 #else

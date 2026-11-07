@@ -1,20 +1,23 @@
 {
     "clangd.path": "/home/massimo/llvm/bin/clangd",
     "clangd.arguments": [
-        "--enable-config"
+        "--enable-config",
+        "--clang-tidy"
     ],
     "cSpell.words": [
         "aeabi",
+        "bugprone",
+        "cppcoreguidelines",
         "exidx",
         "ucpb",
         "unex"
     ],
     "cmake.sourceDirectory": "/home/massimo/projects/freestanding/subprojects/lwmem",
-    "mesonbuild.buildFolder": "build-armv7",
+    "mesonbuild.buildFolder": "build-x64",
     "lldb.displayFormat": "auto",
     "lldb.showDisassembly": "auto",
     "lldb.dereferencePointers": true,
     "lldb.consoleMode": "commands",
     "cmake.ignoreCMakeListsMissing": true,
-    // "lldb-dap.executable-path": "/home/massimo/llvm/bin/lldb-dap"
+    "testMate.cpp.test.executables": "build-x64/test/test_*",
 }

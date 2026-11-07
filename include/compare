@@ -228,7 +228,7 @@ template<class T, class U>
 requires requires(remove_reference_t<T> const& t, remove_reference_t<U> const& u) { t <=> u; }
 struct compare_three_way_result<T, U> {
     using type =
-        decltype(declval<remove_reference_t<T> const&>(), declval<remove_reference_t<U> const&()>);
+        decltype(declval<remove_reference_t<T> const&>() <=> declval<remove_reference_t<U> const&>());
 };
 
 template<class T, class U = T>

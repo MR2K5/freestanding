@@ -1,7 +1,6 @@
 #include <cstddef>
 // #include <cstring> // Not included
 
-#include <algorithm>
 #include <string.h>
 
 namespace std {
@@ -124,14 +123,12 @@ byte* memmove_p(byte* to, byte const [[clang::address_space(1)]] * from, size_t 
     return to;
 }
 
-int memcmp(const void* s1, const void* s2, size_t n) noexcept {
-    const auto* p1 = static_cast<const unsigned char*>(s1);
-    const auto* p2 = static_cast<const unsigned char*>(s2);
+int memcmp(void const* s1, void const* s2, size_t n) noexcept {
+    auto const* p1 = static_cast<unsigned char const*>(s1);
+    auto const* p2 = static_cast<unsigned char const*>(s2);
 
     for (size_t i = 0; i < n; ++i) {
-        if (p1[i] != p2[i]) {
-            return static_cast<int>(p1[i]) - static_cast<int>(p2[i]);
-        }
+        if (p1[i] != p2[i]) { return static_cast<int>(p1[i]) - static_cast<int>(p2[i]); }
     }
 
     return 0;
@@ -144,6 +141,17 @@ void* memccpy(void* __restrict dest, void const* __restrict src, int c, size_t c
         *d++ = *s++;
         if (d[-1] == byte(c)) return d;
     }
+    return nullptr;
+}
+
+extern "C" void const* memchr(void const* s, int c, size_t n) noexcept {
+    auto const* p     = static_cast<unsigned char const*>(s);
+    auto const target = static_cast<unsigned char>(c);
+
+    for (size_t i = 0; i < n; ++i) {
+        if (p[i] == target) { return const_cast<unsigned char*>(&p[i]); }
+    }
+
     return nullptr;
 }
 

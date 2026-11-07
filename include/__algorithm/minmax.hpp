@@ -2,24 +2,30 @@
 // code: language=c++
 // IWYU pragma: private: include <algorithm>
 
+#include <__functional/core.hpp>
 #include <__ranges/core.hpp>
 #include <__ranges/result_types.hpp>
-#include <__functional/core.hpp>
 #include <initializer_list>
 
 namespace std {
 
-template<class T> constexpr T const& max(T const& a, T const& b) {
+template<class T>
+constexpr T const& max([[clang::lifetimebound]] T const& a, [[clang::lifetimebound]] T const& b) {
     return a < b ? b : a;
 }
-template<class T> constexpr T const& min(T const& a, T const& b) {
+template<class T>
+constexpr T const& min([[clang::lifetimebound]] T const& a, [[clang::lifetimebound]] T const& b) {
     return a < b ? a : b;
 }
 
-template<class T, class Compare> constexpr T const& min(T const& a, T const& b, Compare comp) {
+template<class T, class Compare>
+constexpr T const&
+min([[clang::lifetimebound]] T const& a, [[clang::lifetimebound]] T const& b, Compare comp) {
     return comp(a, b) ? a : b;
 }
-template<class T, class Compare> constexpr T const& max(T const& a, T const& b, Compare comp) {
+template<class T, class Compare>
+constexpr T const&
+max([[clang::lifetimebound]] T const& a, [[clang::lifetimebound]] T const& b, Compare comp) {
     return comp(a, b) ? b : a;
 }
 
@@ -74,7 +80,10 @@ inline constexpr struct __max_t {
     template<
         class T, class Proj = identity,
         indirect_strict_weak_order<projected<T const*, Proj>> Comp = ranges::less>
-    static constexpr T const& operator()(T const& a, T const& b, Comp comp = {}, Proj proj = {}) {
+    static constexpr T const& operator()(
+        [[clang::lifetimebound]] T const& a, [[clang::lifetimebound]] T const& b, Comp comp = {},
+        Proj proj = {}
+    ) {
         return std::invoke(comp, std::invoke(proj, a), std::invoke(proj, b)) ? b : a;
     }
 
@@ -108,7 +117,10 @@ inline constexpr struct __min_t {
     template<
         class T, class Proj = identity,
         indirect_strict_weak_order<projected<T const*, Proj>> Comp = ranges::less>
-    static constexpr T const& operator()(T const& a, T const& b, Comp comp = {}, Proj proj = {}) {
+    static constexpr T const& operator()(
+        [[clang::lifetimebound]] T const& a, [[clang::lifetimebound]] T const& b, Comp comp = {},
+        Proj proj = {}
+    ) {
         return std::invoke(comp, std::invoke(proj, b), std::invoke(proj, a)) ? b : a;
     }
 
@@ -246,8 +258,10 @@ inline constexpr struct __clamp_t {
     template<
         class T, class Proj = identity,
         indirect_strict_weak_order<projected<T const*, Proj>> Comp = ranges::less>
-    constexpr T const&
-    operator()(T const& v, T const& lo, T const& hi, Comp comp = {}, Proj proj = {}) const {
+    constexpr T const& operator()(
+        [[clang::lifetimebound]] T const& v, [[clang::lifetimebound]] T const& lo,
+        [[clang::lifetimebound]] T const& hi, Comp comp = {}, Proj proj = {}
+    ) const {
         auto&& pv = std::invoke(proj, v);
 
         if (std::invoke(comp, std::forward<decltype(pv)>(pv), std::invoke(proj, lo))) return lo;

@@ -15,8 +15,8 @@ memccpy(void* __restrict s1, void const* __restrict s2, int c, size_t n);  // fr
 [[gnu::nothrow]] char* strcpy(char* __restrict s1, char const* __restrict s2);  // freestanding
 [[gnu::nothrow]] char*
 strncpy(char* __restrict s1, char const* __restrict s2, size_t n);  // freestanding
-// [[gnu::nothrow]] char* strdup(char const* s);
-// [[gnu::nothrow]] char* strndup(char const* s, size_t size);
+[[gnu::nothrow]] char* strdup(char const* s);
+[[gnu::nothrow]] char* strndup(char const* s, size_t size);
 [[gnu::nothrow]] char* strcat(char* s1, char const* s2);                // freestanding
 [[gnu::nothrow]] char* strncat(char* s1, char const* s2, size_t n);     // freestanding
 [[gnu::nothrow]] int memcmp(void const* s1, void const* s2, size_t n);  // freestanding

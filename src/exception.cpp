@@ -1,5 +1,6 @@
 #include <__config.hpp>
 #include <atomic>
+#include <cstdint>
 #include <cstdlib>
 #include <cxxabi.h>
 #include <exception>
@@ -36,7 +37,31 @@ bad_exception::~bad_exception() = default;
         }
     }
 #  else
-    // TODO handle exceptions for itanium abi
+    auto* exc = abi::__cxa_globals.caught_exceptions;
+    if (exc) {
+        constexpr char id[] = "FREEC++";
+        bool native = exc->exception_class == std::bit_cast<uint64_t>(id);
+        if (native) {
+            abi::__cxa_exception* cxa;
+            if (exc->is_dependent) cxa = static_cast<abi::__cxa_dependent_exception*>(exc)->original;
+            else cxa = static_cast<abi::__cxa_exception*>(exc);
+
+            __debug_print(": uncaught exception of type ");
+            __debug_print(cxa->exception_type->name());
+
+            // If derived from std::exception, print what();
+            auto const* catch_type = &typeid(std::exception);
+            void* ptr              = cxa->stored_exception;
+            if (catch_type->__can_catch(cxa->exception_type, false, ptr)) {
+                // ptr is updated
+                __debug_print(": ");
+                __debug_print(static_cast<std::exception const*>(ptr)->what());
+            }
+
+        } else {
+            __debug_print(": uncaught foreign exception");
+        }
+    }
 #  endif
 #endif
 
