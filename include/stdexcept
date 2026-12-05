@@ -1,70 +1,100 @@
 #pragma once
 
 #include <__string/stringfwd.hpp>
+#include <atomic>
 #include <exception>
+#include <new>
+#include <cstring>
 
 namespace std {
 
-
-
 class __string_except_base: public std::exception {
+    struct storage_t: __refcount {
+        size_t len;
+        char msg[];
 
+        static void operator delete(storage_t* p, destroying_delete_t) {
+            auto sz = p->len + 1 + sizeof(storage_t);
+            p->~storage_t();
+            ::operator delete((void*)p, sz);
+        }
+    };
+
+    storage_t* storage = nullptr;
+
+    constexpr __string_except_base(char const* s, size_t n) {
+        storage = std::construct_at(static_cast<storage_t*>(::operator new(sizeof(storage_t) + n + 1)));
+        std::memcpy(storage->msg, s, n);
+        storage->msg[n] = '\0';
+    }
+
+protected:
+    __string_except_base(__string_except_base const& o) noexcept: storage(o.storage) {
+        storage->__add_shared();
+    }
+    __string_except_base(__string_except_base&& o) noexcept
+        : storage(std::exchange(o.storage, nullptr)) {}
+    __string_except_base& operator=(__string_except_base const& o) noexcept {
+        auto(o).__swap(*this);
+        return *this;
+    }
+    __string_except_base& operator=(__string_except_base&& o) noexcept {
+        o.__swap(*this);
+        return *this;
+    }
+    virtual ~__string_except_base() {
+        if (storage) storage->__remove_shared();
+    }
+
+    void __swap(__string_except_base& o) noexcept { std::swap(storage, o.storage); }
 
 public:
-    constexpr __string_except_base(char const*) noexcept {}
-    constexpr __string_except_base(std::string const&) noexcept;
-    constexpr char const* what() const noexcept override { return ""; }
+    constexpr __string_except_base(char const* s): std::__string_except_base(s, strlen(s)) {}
+    constexpr __string_except_base(std::string const& s);
+    constexpr __string_except_base(std::string_view sv);
+    constexpr char const* what() const noexcept override { return storage ? storage->msg : ""; }
 };
 
 class logic_error: public __string_except_base {
 public:
     using __string_except_base::__string_except_base;
-    char const* what() const noexcept override { return "logic_error"; }
 };
 
 class domain_error: public logic_error {
 public:
     using logic_error::logic_error;
-    char const* what() const noexcept override { return "domain_error"; }
 };
 class invalid_argument: public logic_error {
 public:
     using logic_error::logic_error;
-    char const* what() const noexcept override { return "invalid_argument"; }
 };
 class length_error: public logic_error {
 public:
     using logic_error::logic_error;
-    char const* what() const noexcept override { return "length_error"; }
 };
 class out_of_range: public logic_error {
 public:
     using logic_error::logic_error;
-    char const* what() const noexcept override { return "out_of_range"; }
 };
 
 class runtime_error: public __string_except_base {
 public:
     using __string_except_base::__string_except_base;
-    char const* what() const noexcept override { return "runtime_error"; }
 };
 
 class range_error: public runtime_error {
 public:
     using runtime_error::runtime_error;
-    char const* what() const noexcept override { return "range_error"; }
 };
 
 class overflow_error: public runtime_error {
 public:
     using runtime_error::runtime_error;
-    char const* what() const noexcept override { return "overflow_error"; }
 };
 
 class underflow_error: public runtime_error {
 public:
     using runtime_error::runtime_error;
-    char const* what() const noexcept override { return "underflow_error"; }
 };
 
 }  // namespace std

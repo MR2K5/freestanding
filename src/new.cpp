@@ -83,44 +83,32 @@ void free_aligned_sized(
 }  // namespace std
 
 [[gnu::weak]] void* operator new([[maybe_unused]] size_t sz) {
+#if !_STD_HAS_HEAP
+    std::abort();
+#else
     while (1) {
-#if _STD_HAS_HEAP
         void* p = malloc(sz);
-#else
-        void* p = nullptr;
-#endif
-
         if (p) return p;
-        auto handler = std::get_new_handler();
-        if (!handler) {
-#if _STD_HAS_EH
-            throw std::bad_alloc();
-#else
-            std::abort();
-#endif
-        }
+        auto h = std::get_new_handler();
+        if (!h) _THROW(std::bad_alloc());
+        h();
     }
+#endif
 }
 
 [[gnu::weak]] void*
 operator new([[maybe_unused]] size_t sz, [[maybe_unused]] std::align_val_t align) {
+#if !_STD_HAS_HEAP
+    std::abort();
+#else
     while (1) {
-#if _STD_HAS_HEAP
-        void* p = aligned_alloc(size_t(align), sz);
-#else
-        void* p = nullptr;
-#endif
-
+        void* p = aligned_alloc((size_t)align, sz);
         if (p) return p;
-        auto handler = std::get_new_handler();
-        if (!handler) {
-#if _STD_HAS_EH
-            throw std::bad_alloc();
-#else
-            std::abort();
-#endif
-        }
+        auto h = std::get_new_handler();
+        if (!h) _THROW(std::bad_alloc());
+        h();
     }
+#endif
 }
 
 void* operator new(std::size_t size, std::nothrow_t const&) noexcept {

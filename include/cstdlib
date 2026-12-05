@@ -6,6 +6,9 @@
 #define EXIT_SUCCESS 0
 #define EXIT_FAILURE 1
 
+constinit inline char** environ        = nullptr;  // If defined
+constinit inline char** __orig_environ = nullptr;  // If defined
+
 namespace std {
 
 using ::_Exit;

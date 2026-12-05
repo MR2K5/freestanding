@@ -7,7 +7,6 @@ _heap_size  = 64M;
 
 SECTIONS
 {
-    /* Standard x86-64 ELF load address */
     . = 0x400000;
 
     /* -------------------------------------------------------------
@@ -15,12 +14,7 @@ SECTIONS
      * ------------------------------------------------------------- */
     .text : ALIGN(4096)
     {
-        . = ALIGN(4);
-        *(.text)
-        *(.text*)
-        *(.glue_7)
-        *(.glue_7t)
-        . = ALIGN(4);
+        *(.text .text.*)
     }
 
     /* -------------------------------------------------------------
@@ -28,13 +22,9 @@ SECTIONS
      * ------------------------------------------------------------- */
     .rodata : ALIGN(4096)
     {
-        . = ALIGN(4);
-        *(.rodata)
-        *(.rodata*)
-        . = ALIGN(4);
+        *(.rodata .rodata.*)
     }
 
-    /* Required for DWARF unwinding lookup table */
     .eh_frame_hdr : ALIGN(4)
     {
         __eh_frame_hdr = .;
@@ -51,58 +41,46 @@ SECTIONS
         __eh_frame_end = .;
     }
 
-    /* Static Constructors table */
     .init_array : ALIGN(8)
     {
-        . = ALIGN(4);
         __init_array_start = .;
         KEEP(*(SORT_BY_INIT_PRIORITY(.init_array.*) SORT_BY_INIT_PRIORITY(.ctors.*)))
         KEEP(*(.init_array*))
         KEEP(*(.ctors*))
         __init_array_end = .;
-        . = ALIGN(4);
     }
 
-    /* Static Destructors table */
     .fini_array : ALIGN(8)
     {
-        . = ALIGN(4);
         __fini_array_start = .;
         KEEP(*(SORT_BY_INIT_PRIORITY(.fini_array.*)))
         KEEP(*(.fini_array*))
         __fini_array_end = .;
-        . = ALIGN(4);
     }
 
     /* -------------------------------------------------------------
-     * 3. Writable Data (.data) - Read + Write
+     * 3. Writable Data (.data) & TLS - Read + Write
      * ------------------------------------------------------------- */
-    .data : ALIGN(16)
+    .data : ALIGN(4096)
     {
-        . = ALIGN(4);
         __data_start = .;
-        *(.data)
-        *(.data*)
-        . = ALIGN(4);
+        *(.data .data.*)
         __data_end = .;
     }
-
-    /* On hosted, LMA == VMA (__data_load == __data_start) */
     __data_load = __data_start;
 
-    /* TLS Initialized Data Template */
-    .tdata : ALIGN(8)
+    /* TLS Initialized Data Template (Loaded directly into memory) */
+    .tdata  : ALIGN(16)
     {
         __tdata_start = .;
         *(.tdata .tdata.* .gnu.linkonce.td.*)
         __tdata_end = .;
     }
-    __tdata_load = LOADADDR(.tdata);
 
     /* -------------------------------------------------------------
-     * 4. Uninitialized & BSS Memory - Demand-zeroed by Linux
+     * 4. TLS BSS and TCB (Variant II Alignment)
      * ------------------------------------------------------------- */
-    .tbss (NOLOAD) : ALIGN(16)
+    .tbss : ALIGN(16)
     {
         __tbss_start = .;
         *(.tbss .tbss.* .gnu.linkonce.tb.*)
@@ -110,30 +88,29 @@ SECTIONS
         __tbss_end = .;
     }
 
-    __tcb_start = .;
-    . += 64;
-    __tcb_end = .;
+    /* CRITICAL: Align location counter to max TLS alignment.
+     * This ensures __tcb_start == tls_end in the ELF TLS equation. */
+    . = ALIGN(MAX(ALIGNOF(.tdata), ALIGNOF(.tbss)));
 
-    .bss (NOLOAD) : ALIGN(16)
+    /* -------------------------------------------------------------
+     * 5. Standard BSS, Heap, and Stack (Zero-filled by Kernel)
+     * ------------------------------------------------------------- */
+    .bss : ALIGN(16)
     {
         __bss_start = .;
-        *(.bss)
-        *(.bss*)
+        *(.bss .bss.*)
         *(COMMON)
-        . = ALIGN(4);
         __bss_end = .;
     }
 
-    /* Static Heap buffer for TLSF (allocated in BSS) */
-    .heap (NOLOAD) : ALIGN(16)
+    .heap : ALIGN(16)
     {
         __heap_start = .;
         . += _heap_size;
         __heap_end = .;
     }
 
-    /* Static Stack buffer (allocated in BSS) */
-    .stack (NOLOAD) : ALIGN(16)
+    .stack : ALIGN(16)
     {
         __stack_bottom = .;
         . += _stack_size;

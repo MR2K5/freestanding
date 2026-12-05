@@ -2,11 +2,11 @@
 // code: language=c++
 // IWYU pragma: private: include <memory>
 
+#include <__functional/core.hpp>
 #include <cassert>
 #include <compare>
 #include <concepts>
 #include <cstddef>
-#include <__functional/core.hpp>
 #include <type_traits>
 #include <utility>
 
@@ -95,16 +95,19 @@ public:
         swap(del_, o.del_);
     }
 
+    template<class=void>
     constexpr add_lvalue_reference_t<T> operator*() const noexcept(noexcept(*declval<pointer&>()))
         requires(!array_form) {
         assert(ptr_ != nullptr);
         return *ptr_;
     }
+    template<class=void>
     constexpr pointer operator->() const noexcept requires(!array_form) {
         assert(ptr_ != nullptr);
         return ptr_;
     }
 
+    template<class=void>
     constexpr add_lvalue_reference_t<T> operator[](size_t i) const noexcept requires array_form {
         assert(ptr_ != nullptr);
         return ptr_[i];
@@ -159,11 +162,11 @@ public:
     // 3-4
     template<class U> requires array_form && __not_array_narrowing<U>
     constexpr unique_ptr(U p, __overload_3_type d) noexcept
-        : ptr_(p), del_(std::forward<delctype(d)>(d)) {}
+        : ptr_(p), del_(std::forward<decltype(d)>(d)) {}
     template<class U>
     constexpr unique_ptr(U p, __overload_4_type d) noexcept
         requires(array_form && !is_reference_v<Del> && __not_array_narrowing<U>)
-        : ptr_(p), del_(std::forward<delctype(d)>(d)) {}
+        : ptr_(p), del_(std::forward<decltype(d)>(d)) {}
     template<class U>
     constexpr unique_ptr(U p, __overload_4_type d) noexcept
         requires array_form && is_reference_v<Del> && __not_array_narrowing<U> = delete;
@@ -182,13 +185,13 @@ public:
                   return std::move(o.del_);
           }()) {}
 
-    constexpr unique_ptr& operator=(unique_ptr&& o) noexcept {
+    constexpr unique_ptr& operator=(unique_ptr&& o) noexcept requires is_move_assignable_v<Del> {
         if (this != &o) {
             reset(o.release());
             if constexpr (is_reference_v<Del>) {
                 del_ = o.del_;
             } else {
-                del_ = std::move(o.del_);
+                del_ = std::forward<Del>(o.del_);
             }
         }
         return *this;
@@ -196,23 +199,23 @@ public:
     unique_ptr& operator=(unique_ptr const&) = delete;
 
     template<class U, class E> requires(
-        is_assignable_v<Del&, E &&> && !array_form
+        is_assignable_v<Del&, E&&> && !array_form
         && !is_array_v<U> && is_convertible_v<typename unique_ptr<U, E>::pointer, pointer>
     )
     constexpr unique_ptr& operator=(unique_ptr<U, E>&& o) noexcept {
         reset(o.release());
-        del_ = std::forward<Del>(o.del_);
+        del_ = std::forward<E>(o.del_);
         return *this;
     }
     template<class U, class E> requires(
-        is_assignable_v<Del&, E &&> && array_form
+        is_assignable_v<Del&, E&&> && array_form
         && is_array_v<U> && is_same_v<pointer, element_type*>
         && is_same_v<typename unique_ptr<U, E>::pointer, typename unique_ptr<U, E>::element_type*>
         && is_convertible_v<typename unique_ptr<U, E>::element_type (*)[], element_type (*)[]>
     )
     constexpr unique_ptr& operator=(unique_ptr<U, E>&& o) noexcept {
         reset(o.release());
-        del_ = std::forward<Del>(o.del_);
+        del_ = std::forward<E>(o.del_);
         return *this;
     }
     constexpr unique_ptr& operator=(nullptr_t) noexcept {
@@ -222,7 +225,7 @@ public:
 
 private:
     pointer ptr_;
-    Del del_;
+    [[no_unique_address]] Del del_;
 };
 
 #define _DECL_UNIQ_RELOP(op)                                                                       \
@@ -269,7 +272,7 @@ constexpr bool operator==(unique_ptr<T, D> const& x, nullptr_t) noexcept {
 template<class T, class D> requires three_way_comparable<typename unique_ptr<T, D>::pointer>
 constexpr compare_three_way_result_t<typename unique_ptr<T, D>::pointer>
 operator<=>(unique_ptr<T, D> const& x, nullptr_t) noexcept {
-    return compare_three_way()(x.get(), nullptr);
+    return compare_three_way()(x.get(), static_cast<unique_ptr<T, D>::pointer>(nullptr));
 }
 
 template<class T, class... As> requires(!is_array_v<T>)

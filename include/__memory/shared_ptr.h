@@ -20,20 +20,7 @@ public:
     constexpr char const* what() const noexcept override { return "bad_weak_ptr"; }
 };
 
-struct __refcount {
-    virtual ~__refcount() = default;
 
-    constexpr void __add_shared() noexcept { __shared_count.store_add(1, memory_order::relaxed); }
-
-    constexpr void __remove_shared() noexcept {
-        if (__shared_count.fetch_sub(1, memory_order_release) == 0) {
-            atomic_thread_fence(memory_order_acquire);
-            delete this;
-        }
-    }
-
-    atomic<size_t> __shared_count = 0;
-};
 
 struct __shared_ptr_control_base {
     atomic<ptrdiff_t> __shared_count = 0;

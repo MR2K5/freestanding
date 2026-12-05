@@ -71,11 +71,11 @@ template<class T> struct pointer_traits<T*> {
 
     using __type = decltype([] -> decltype(auto) {
         if constexpr (is_void_v<element_type>) {
-            return __empty();
+            return type_identity<__empty>();
         } else {
-            return declval<element_type&>();
+            return type_identity<element_type&>();
         }
-    }());
+    }())::type;
 
     static constexpr pointer pointer_to(__type r) { return __builtin_addressof(r); }
 };
@@ -134,27 +134,34 @@ using __pointer_of_or_t = decltype([] {
 }())::type;
 
 template<size_t N, class T> constexpr T* assume_aligned(T* p) noexcept {
-    return __builtin_assume_aligned(p, N);
+    return (T*)__builtin_assume_aligned(p, N);
 }
 
 template<size_t Alignment, class T> inline bool is_sufficiently_aligned(T* ptr) noexcept {
     return __builtin_is_aligned(ptr, Alignment);
 }
 
-template<class T, class Alloc>
-struct uses_allocator: false_type {};
+template<class T, class Alloc> struct uses_allocator: false_type {};
 
-template<class T, class Alloc>
-requires requires {
+template<class T, class Alloc> requires requires {
     typename T::allocator_type;
     requires convertible_to<Alloc, typename T::allocator_type>;
-}
-struct uses_allocator<T, Alloc>: true_type {};
+} struct uses_allocator<T, Alloc>: true_type {};
 
-template<class T, class A>
-inline constexpr bool uses_allocator_v = uses_allocator<T, A>::value;
-
+template<class T, class A> inline constexpr bool uses_allocator_v = uses_allocator<T, A>::value;
 
 // allocator_arg_t in <utility>
+
+// TODO waiting for the builtins
+template<class T> T* __start_lifetime_as(void* p) noexcept {
+    static_assert(is_implicit_lifetime_v<T>);
+    asm volatile("" : "+m"(*static_cast<char (*)[sizeof(T)]>(p))::);
+    return static_cast<T*>(p);
+}
+template<class T> T const* __start_lifetime_as(void const* p) noexcept {
+    static_assert(is_implicit_lifetime_v<T>);
+    asm volatile("" : "+m"(*static_cast<char const(*)[sizeof(T)]>(p))::);
+    return static_cast<T const*>(p);
+}
 
 }  // namespace std

@@ -182,8 +182,8 @@ public:
         is_nothrow_constructible_v<T, U const&> && is_nothrow_assignable_v<T&, U const&>
     ) requires is_constructible_v<T, U const&> && is_assignable_v<T&, U const&>
             && (!__converts_from_any_cvref<T, optional<U>>) && (!is_assignable_v<T&, optional<U>&>)
-            && (!is_assignable_v<T&, optional<U> &&>) && (!is_assignable_v<T&, optional<U> const&>)
-            && (!is_assignable_v<T&, optional<U> const &&>) {
+            && (!is_assignable_v<T&, optional<U>&&>) && (!is_assignable_v<T&, optional<U> const&>)
+            && (!is_assignable_v<T&, optional<U> const&&>) {
         if (is_active) {
             if (u.is_active)
                 val = u.value;
@@ -201,8 +201,8 @@ public:
         is_nothrow_constructible_v<T, U> && is_nothrow_assignable_v<T&, U>
     ) requires is_constructible_v<T, U> && is_assignable_v<T&, U>
             && (!__converts_from_any_cvref<T, optional<U>>) && (!is_assignable_v<T&, optional<U>&>)
-            && (!is_assignable_v<T&, optional<U> &&>) && (!is_assignable_v<T&, optional<U> const&>)
-            && (!is_assignable_v<T&, optional<U> const &&>) {
+            && (!is_assignable_v<T&, optional<U>&&>) && (!is_assignable_v<T&, optional<U> const&>)
+            && (!is_assignable_v<T&, optional<U> const&&>) {
         if (is_active) {
             if (u.is_active)
                 val = std::move(u.value);
@@ -683,9 +683,8 @@ template<class E> constexpr optional<E const&> exception_ptr_cast(exception_ptr 
     try {
         rethrow_exception(p);
     } catch (E const& e) { return e; }
-#else
-    return std::nullopt;
 #endif
+    return std::nullopt;
 }
 
 }  // namespace std

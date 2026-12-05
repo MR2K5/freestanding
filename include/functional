@@ -3,5 +3,6 @@
 #include <__functional/core.hpp>
 #include <__functional/default_searcher.hpp>
 #include <__functional/function_ref.hpp>
+#include <__functional/function.hpp>
 #include <__functional/hash.hpp>
 #include <__functional/mem_ptr_traits.hpp>

@@ -207,5 +207,8 @@
 #define __cpp_lib_string_udls 201304L
 #define __cpp_lib_string_view 202403L
 #define __cpp_lib_constexpr_string 201907L
+#define __cpp_lib_indirect 202502L
+// #define __cpp_lib_polymorphic 202502L
+#define _cpp_lib_any 201606L
 
 #define __cpp_lib_format 202603L // Except float and unicode support

@@ -7,7 +7,8 @@ std_src = files(
     'new.cpp',
     'format.cpp',
     'common_abi.cpp',
-    'crt_init.cpp'
+    'crt_init.cpp',
+    'setjmp.cpp'
 )
 
 if get_option('cpp_rtti')
@@ -27,9 +28,21 @@ extra_objects = []
 subdir('arch')
 subdir('platform')
 
+conf_data = configuration_data()
+conf_data.set10('_STD_HAS_HEAP', get_option('has_heap'))
+conf_data.set10('_STD_HAS_THREADS', get_option('has_threads'))
+config_h = configure_file(output: '__autoconfig.hpp', configuration: conf_data)
+
+platform_hdr = configure_file(
+    output: '__platform_config.hpp',
+    input: platform_hdr_src[0],
+    copy: true,
+)
+std_inc += include_directories('.')
+
 std = library(
     'std',
-    sources: [std_src, config_h],
+    sources: [std_src, config_h, platform_hdr],
     objects: extra_objects,
     include_directories: std_inc,
     dependencies: std_deps,

@@ -255,7 +255,7 @@ inline constexpr struct __transform_fn {
     }
 
     template<typename F> static constexpr auto operator()(F&& f) {
-        return __range_adaptor_closure_fn(std::bind_back<__transform_fn>(std::forward<F>(f)));
+        return __range_adaptor_closure_fn(std::bind_back<__transform_fn{}>(std::forward<F>(f)));
     }
 } transform;
 

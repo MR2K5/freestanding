@@ -1,8 +1,9 @@
 #pragma once
 
 #include <__config.hpp>
-#include <cstring>
+#include <__string/stringfwd.hpp>
 #include <cxxabi.h>
+#include <exception>
 #include <unwind.h>
 
 namespace std {
@@ -43,8 +44,6 @@ public:
 #endif
 }
 
-// TODO constexpr
-
 class exception_ptr {
 public:
     constexpr exception_ptr() = default;
@@ -84,7 +83,7 @@ public:
         ptr_     = tmp;
     }
 
-    abi::__cxa_exception* __get() const noexcept { return ptr_; }
+    constexpr abi::__cxa_exception* __get() const noexcept { return ptr_; }
 
     // BUG armv7 needs to be updated to use __cxa_exception*
 
@@ -113,14 +112,26 @@ template<class> class optional;
 
 template<class E> constexpr optional<E const&> exception_ptr_cast(exception_ptr const& p) noexcept;
 
-class __foreign_exception: public std::exception {
+class __foreign_exception: _Unwind_Exception {
+    __foreign_exception(__foreign_exception const&) = default;
+
 public:
-    constexpr __foreign_exception(char const* p) noexcept { std::memcpy(exc_class, p, 8); }
+    __foreign_exception() = default;
+    string_view what() const noexcept;
 
-    char const* what() const noexcept override { return exc_class; }
+    friend exception_ptr current_exception() noexcept;
+    template<class E> friend constexpr exception_ptr make_exception_ptr(E) noexcept;
+};
 
-private:
-    char exc_class[8]{};
+class __forced_unwind: _Unwind_Exception {
+    __forced_unwind(__forced_unwind const&) = default;
+
+public:
+    __forced_unwind() = default;
+    string_view what() const noexcept;
+
+    friend exception_ptr current_exception() noexcept;
+    template<class E> friend constexpr exception_ptr make_exception_ptr(E) noexcept;
 };
 
 }  // namespace std

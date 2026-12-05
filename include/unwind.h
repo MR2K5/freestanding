@@ -27,8 +27,8 @@ typedef void (*_Unwind_Exception_Cleanup_Fn)(
 struct _Unwind_Exception {
     uint64_t exception_class;
     _Unwind_Exception_Cleanup_Fn exception_cleanup;
-    uint64_t private_1;
-    uint64_t private_2;
+    uint64_t private_1; // Holds cached cfa, or stop_param in forced unwind
+    uint64_t private_2; // stop_fn in forced unwind, 0 normally
 };
 
 typedef int _Unwind_Action;
@@ -63,6 +63,8 @@ _Unwind_Reason_Code _Unwind_ForcedUnwind(
 [[gnu::nothrow]] uintptr_t _Unwind_GetLanguageSpecificData(struct _Unwind_Context* context);
 [[gnu::nothrow]] uint64_t _Unwind_GetRegionStart(struct _Unwind_Context* context);
 [[gnu::nothrow]] uintptr_t _Unwind_GetCFA(struct _Unwind_Context* context);
+
+[[gnu::nothrow]] bool __Unwind_Is_Forced(_Unwind_Exception const* exc);
 
 typedef _Unwind_Reason_Code (*__personality_routine)(
     int version, _Unwind_Action actions, uint64_t exceptionClass,

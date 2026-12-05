@@ -98,7 +98,7 @@ public:
     constexpr span() noexcept requires(E == dynamic_extent || E == 0): ptr_(nullptr), size_(0) {}
     template<contiguous_iterator It>
     requires is_convertible_v<remove_reference_t<iter_reference_t<It>> (*)[], element_type (*)[]>
-    explicit(E != dynamic_extent) span(It first, size_type count) noexcept
+    constexpr explicit(E != dynamic_extent) span(It first, size_type count) noexcept
         : ptr_(std::to_address(first)), size_(count) {}
 
     template<contiguous_iterator It, sized_sentinel_for<It> End>

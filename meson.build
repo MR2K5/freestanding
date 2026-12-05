@@ -13,12 +13,24 @@ std_compile_args = [
     '-nostdinc',
     '-fbuiltin',
     '-fstack-protector-strong',
+    '-fstrict-vtable-pointers',
 ]
 
-sanitize_args = ['-fsanitize=undefined', '-fsanitize-minimal-runtime']
+if get_option('b_lto')
+    std_compile_args += '-fwhole-program-vtables'
+endif
+
+sanitize_args = [
+    '-fsanitize-minimal-runtime',
+    '-fsanitize=undefined',
+    '-fno-sanitize-recover=all',
+]
 
 add_project_arguments(sanitize_args, language: ['cpp', 'c'])
-add_project_link_arguments(sanitize_args, language: ['cpp', 'c'])
+add_project_link_arguments(
+    sanitize_args,
+    language: ['cpp', 'c'],
+)
 
 add_project_arguments(
     '-Wno-gcc-compat',
@@ -38,13 +50,8 @@ else
     add_project_link_arguments('-Wl,--gc-sections', language: 'cpp')
 endif
 
-inc = include_directories('include', '.')
+inc = [include_directories('include')]
 std_inc = inc
-
-conf_data = configuration_data()
-conf_data.set10('_STD_HAS_HEAP', get_option('has_heap'))
-conf_data.set10('_STD_HAS_THREADS', get_option('has_threads'))
-config_h = configure_file(output: '__autoconfig.hpp', configuration: conf_data)
 
 if get_option('has_heap')
     tlsf = subproject('tlsf', default_options: ['c_std=c23'])
@@ -65,4 +72,3 @@ if not meson.is_subproject()
         link_depends: ld_script,
     )
 endif
-

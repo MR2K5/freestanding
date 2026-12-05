@@ -1,6 +1,7 @@
 #pragma once
 
 #include <__autoconfig.hpp>
+#include <__platform_config.hpp>
 
 #ifndef __has_feature
 #  define __has_feature(x) 0
@@ -20,7 +21,7 @@
 
 #ifdef __cplusplus
 
-void __ignore_all_args(auto&&...);
+void __ignore_all_args(auto&&...) noexcept {}
 
 #  if _STD_HAS_EH
 #    define _TRY        try
@@ -29,10 +30,9 @@ void __ignore_all_args(auto&&...);
 #    define _THROW(...) throw __VA_ARGS__
 #  else
 #    define _TRY        if constexpr (true)
-#    define _CATCH(...) else if constexpr (void(__VA_ARGS__), false)
+#    define _CATCH(...) else if constexpr (false)
 #    define _CATCHALL   else if constexpr (false)
-// TODO We should use terminate()
-#    define _THROW(...) __ignore_all_args(__VA_ARGS__), _Exit(1)
+#    define _THROW(...) __ignore_all_args(__VA_ARGS__), ::std::terminate()
 #  endif
 
 #  define _DELETE_NO_EXCEPTIONS delete ("Building without exception support")

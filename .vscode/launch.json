@@ -40,13 +40,13 @@
             "type": "lldb-dap",
             "request": "launch",
             "name": "gtest list tests",
-            "program": "${workspaceFolder}/build-x64/test/test_exception",
-            "args": ["--gtest_filter=*CurrentExceptionInNested*"],
+            "program": "${workspaceFolder}/build-x64/test/test_variant",
+            "args": ["--gtest_filter=*transition_throw_leaves_variant_valueless*"],
             "cwd": "${workspaceFolder}",
             "initCommands": [
                 "settings set target.process.thread.step-avoid-regexp \"\""
             ],
-            "preLaunchTask": "Meson: Build main:executable",
+            "preLaunchTask": "Meson: Build all targets",
             "stopOnEntry": true
         }
     ]

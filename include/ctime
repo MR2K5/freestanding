@@ -1,0 +1,9 @@
+#pragma once
+
+#include <time.h>
+
+namespace std {
+using ::timespec;
+using ::time_t;
+using ::clock_t;
+}

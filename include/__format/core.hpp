@@ -221,7 +221,7 @@ template<class CharT> struct __format_buffer_to_string_n final: __format_buffer_
         // Write
         if (written < max_size) {
             auto to_write = std::min(sv.size(), max_size - written);
-            str.append(sv.substr(0, to_write));
+            str.append(sv.__substr(0, to_write));
         }
         written += sv.size();
         sync_ptrs();
@@ -480,8 +480,6 @@ template<class T> constexpr bool enable_nonlocking_formatter_optimization = fals
 template<class Ctx, class... As> struct __format_arg_store {
     array<basic_format_arg<Ctx>, sizeof...(As)> args;
 };
-
-// TODO __make_format_args
 
 template<class Ctx> class basic_format_args {
     // TODO here we could optimize by storing the index 4-bits at a time explicitly. and then just

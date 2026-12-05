@@ -91,7 +91,9 @@ public:
 
 #if _STD_HAS_EH
     constexpr const_reference at(size_type pos) const {
-        if (pos >= size_) { _THROW(std::out_of_range("basic_string_view::at: index out of range")); }
+        if (pos >= size_) {
+            _THROW(std::out_of_range("basic_string_view::at: index out of range"));
+        }
         return data_[pos];
     }
 #else
@@ -126,6 +128,15 @@ public:
     // -------------------------------------------------------------------------
     // String operations
     // -------------------------------------------------------------------------
+
+    constexpr basic_string_view __substr(size_type pos = 0, size_type n = npos) const noexcept {
+        assert(pos <= size_);
+        size_type const rlen = (n < size_ - pos) ? n : (size_ - pos);
+        return basic_string_view(data_ + pos, rlen);
+    }
+    constexpr basic_string_view __subview(size_type pos = 0, size_type n = npos) const {
+        return __substr(pos, n);
+    }
 
 #if _STD_HAS_EH
     constexpr size_type copy(charT* s, size_type n, size_type pos = 0) const {
@@ -424,7 +435,6 @@ constexpr typename __sv_comp_cat<traits>::type operator<=>(
 // Typedef names
 // =============================================================================
 
-
 // =============================================================================
 // 27.3.6 Hash support
 // =============================================================================
@@ -466,5 +476,8 @@ constexpr wstring_view operator""sv(wchar_t const* str, size_t len) noexcept {
 
 }  // namespace string_view_literals
 }  // namespace literals
+
+constexpr __string_except_base::__string_except_base(string_view sv)
+    : std::__string_except_base(sv.data(), sv.size()) {}
 
 }  // namespace std

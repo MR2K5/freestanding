@@ -4,7 +4,6 @@
 
 #include <__algorithm/minmax.hpp>
 #include <__memory/base.hpp>
-#include <array>
 #include <bit>
 #include <cstddef>
 #include <type_traits>
@@ -36,13 +35,18 @@ constexpr memory_order __get_order_failure(memory_order o) noexcept {
     return o;
 }
 
+template<size_t N>
+struct __atomic_arr {
+    char data[N];
+};
+
 template<class T> constexpr bool __atomic_bitwise_eq(T x, T y) noexcept {
     if constexpr (std::is_integral_v<T> || std::is_pointer_v<T> || std::is_enum_v<T>) {
         return x == y;
     } else if consteval {
-        auto v1 = std::bit_cast<std::array<char, sizeof(T)>>(x);
-        auto v2 = std::bit_cast<std::array<char, sizeof(T)>>(y);
-        return __builtin_memcmp(v1.data(), v2.data(), sizeof(T)) == 0;
+        auto v1 = std::bit_cast<__atomic_arr<sizeof(T)>>(x);
+        auto v2 = std::bit_cast<__atomic_arr<sizeof(T)>>(y);
+        return __builtin_memcmp(v1.data, v2.data, sizeof(T)) == 0;
     } else {
         return __builtin_memcmp(&x, &y, sizeof(T)) == 0;
     }
@@ -1532,5 +1536,20 @@ public:
 
 // Deduction guide for atomic_ref
 template<class T> atomic_ref(T&) -> atomic_ref<T>;
+
+struct __refcount {
+    virtual ~__refcount() = default;
+
+    constexpr void __add_shared() noexcept { __shared_count.store_add(1, memory_order::relaxed); }
+
+    constexpr void __remove_shared() noexcept {
+        if (__shared_count.fetch_sub(1, memory_order_release) == 0) {
+            atomic_thread_fence(memory_order_acquire);
+            delete this;
+        }
+    }
+
+    atomic<size_t> __shared_count = 0;
+};
 
 }  // namespace std

@@ -155,14 +155,14 @@ inline constexpr struct __uninit_default_construct_fn {
     static constexpr _Ip operator()(_Ip __first, _Sp __last, _Alloc&& __a = _Alloc()) {
         using _ValueType = remove_reference_t<iter_reference_t<_Ip>>;
         auto __rollback  = __first;
-        try {
+        _TRY {
             for (; __first != __last; ++__first) { ::new (__voidify(*__first)) _ValueType; }
             return __first;
-        } catch (...) {
+        } _CATCHALL {
             for (; __rollback != __first; ++__rollback) {
                 destroy_at(std::addressof(*__rollback), __a);
             }
-            throw;
+            _THROW();
         }
     }
 
@@ -183,14 +183,14 @@ inline constexpr struct __uninit_default_construct_n_fn {
     operator()(_Ip __first, iter_difference_t<_Ip> __n, _Alloc&& __a = _Alloc()) {
         using _ValueType = remove_reference_t<iter_reference_t<_Ip>>;
         auto __rollback  = __first;
-        try {
+        _TRY {
             for (; __n > 0; (void)++__first, --__n) { ::new (__voidify(*__first)) _ValueType; }
             return __first;
-        } catch (...) {
+        } _CATCHALL {
             for (; __rollback != __first; ++__rollback) {
                 destroy_at(std::addressof(*__rollback), __a);
             }
-            throw;
+            _THROW();
         }
     }
 } uninitialized_default_construct_n;
@@ -206,16 +206,16 @@ inline constexpr struct __uninit_value_construct_fn {
     requires default_initializable<iter_value_t<_Ip>>
     static constexpr _Ip operator()(_Ip __first, _Sp __last, _Alloc&& __a = _Alloc()) {
         auto __rollback = __first;
-        try {
+        _TRY {
             for (; __first != __last; ++__first) {
                 allocator_traits<remove_cvref_t<_Alloc>>::construct(__a, std::addressof(*__first));
             }
             return __first;
-        } catch (...) {
+        } _CATCHALL {
             for (; __rollback != __first; ++__rollback) {
                 destroy_at(std::addressof(*__rollback), __a);
             }
-            throw;
+            _THROW();
         }
     }
 
@@ -235,16 +235,16 @@ inline constexpr struct __uninit_value_construct_n_fn {
     requires default_initializable<iter_value_t<_Ip>> static constexpr _Ip
     operator()(_Ip __first, iter_difference_t<_Ip> __n, _Alloc&& __a = _Alloc()) {
         auto __rollback = __first;
-        try {
+        _TRY {
             for (; __n > 0; (void)++__first, --__n) {
                 allocator_traits<remove_cvref_t<_Alloc>>::construct(__a, std::addressof(*__first));
             }
             return __first;
-        } catch (...) {
+        } _CATCHALL {
             for (; __rollback != __first; ++__rollback) {
                 destroy_at(std::addressof(*__rollback), __a);
             }
-            throw;
+            _THROW();
         }
     }
 } uninitialized_value_construct_n;
@@ -262,18 +262,18 @@ inline constexpr struct __uninit_copy_fn {
     static constexpr uninitialized_copy_result<_Ip, _Op>
     operator()(_Ip __ifirst, _Sp1 __ilast, _Op __ofirst, _Sp2 __olast, _Alloc&& __a = _Alloc()) {
         auto __rollback = __ofirst;
-        try {
+        _TRY {
             for (; __ifirst != __ilast && __ofirst != __olast; ++__ofirst, (void)++__ifirst) {
                 allocator_traits<remove_cvref_t<_Alloc>>::construct(
                     __a, std::addressof(*__ofirst), *__ifirst
                 );
             }
             return {std::move(__ifirst), __ofirst};
-        } catch (...) {
+        } _CATCHALL {
             for (; __rollback != __ofirst; ++__rollback) {
                 destroy_at(std::addressof(*__rollback), __a);
             }
-            throw;
+            _THROW();
         }
     }
 
@@ -300,18 +300,18 @@ inline constexpr struct __uninit_copy_n_fn {
         _Ip __ifirst, iter_difference_t<_Ip> __n, _Op __ofirst, _Sp __olast, _Alloc&& __a = _Alloc()
     ) {
         auto __rollback = __ofirst;
-        try {
+        _TRY {
             for (; __n > 0 && __ofirst != __olast; ++__ofirst, (void)++__ifirst, --__n) {
                 allocator_traits<remove_cvref_t<_Alloc>>::construct(
                     __a, std::addressof(*__ofirst), *__ifirst
                 );
             }
             return {std::move(__ifirst), __ofirst};
-        } catch (...) {
+        } _CATCHALL {
             for (; __rollback != __ofirst; ++__rollback) {
                 destroy_at(std::addressof(*__rollback), __a);
             }
-            throw;
+            _THROW();
         }
     }
 } uninitialized_copy_n;
@@ -329,18 +329,18 @@ inline constexpr struct __uninit_move_fn {
     static constexpr uninitialized_move_result<_Ip, _Op>
     operator()(_Ip __ifirst, _Sp1 __ilast, _Op __ofirst, _Sp2 __olast, _Alloc&& __a = _Alloc()) {
         auto __rollback = __ofirst;
-        try {
+        _TRY {
             for (; __ifirst != __ilast && __ofirst != __olast; ++__ofirst, (void)++__ifirst) {
                 allocator_traits<remove_cvref_t<_Alloc>>::construct(
                     __a, std::addressof(*__ofirst), ranges::iter_move(__ifirst)
                 );
             }
             return {std::move(__ifirst), __ofirst};
-        } catch (...) {
+        } _CATCHALL {
             for (; __rollback != __ofirst; ++__rollback) {
                 destroy_at(std::addressof(*__rollback), __a);
             }
-            throw;
+            _THROW();
         }
     }
 
@@ -367,18 +367,18 @@ inline constexpr struct __uninit_move_n_fn {
         _Ip __ifirst, iter_difference_t<_Ip> __n, _Op __ofirst, _Sp __olast, _Alloc&& __a = _Alloc()
     ) {
         auto __rollback = __ofirst;
-        try {
+        _TRY {
             for (; __n > 0 && __ofirst != __olast; ++__ofirst, (void)++__ifirst, --__n) {
                 allocator_traits<remove_cvref_t<_Alloc>>::construct(
                     __a, std::addressof(*__ofirst), ranges::iter_move(__ifirst)
                 );
             }
             return {std::move(__ifirst), __ofirst};
-        } catch (...) {
+        } _CATCHALL {
             for (; __rollback != __ofirst; ++__rollback) {
                 destroy_at(std::addressof(*__rollback), __a);
             }
-            throw;
+            _THROW();
         }
     }
 } uninitialized_move_n;
@@ -395,18 +395,18 @@ inline constexpr struct __uninit_fill_fn {
     requires constructible_from<iter_value_t<_Ip>, _Tp const&> static constexpr _Ip
     operator()(_Ip __first, _Sp __last, _Tp const& __x, _Alloc&& __a = _Alloc()) {
         auto __rollback = __first;
-        try {
+        _TRY {
             for (; __first != __last; ++__first) {
                 allocator_traits<remove_cvref_t<_Alloc>>::construct(
                     __a, std::addressof(*__first), __x
                 );
             }
             return __first;
-        } catch (...) {
+        } _CATCHALL {
             for (; __rollback != __first; ++__rollback) {
                 destroy_at(std::addressof(*__rollback), __a);
             }
-            throw;
+            _THROW();
         }
     }
 
@@ -427,18 +427,18 @@ inline constexpr struct __uninit_fill_n_fn {
     requires constructible_from<iter_value_t<_Ip>, _Tp const&> static constexpr _Ip
     operator()(_Ip __first, iter_difference_t<_Ip> __n, _Tp const& __x, _Alloc&& __a = _Alloc()) {
         auto __rollback = __first;
-        try {
+        _TRY {
             for (; __n > 0; (void)++__first, --__n) {
                 allocator_traits<remove_cvref_t<_Alloc>>::construct(
                     __a, std::addressof(*__first), __x
                 );
             }
             return __first;
-        } catch (...) {
+        } _CATCHALL {
             for (; __rollback != __first; ++__rollback) {
                 destroy_at(std::addressof(*__rollback), __a);
             }
-            throw;
+            _THROW();
         }
     }
 } uninitialized_fill_n;

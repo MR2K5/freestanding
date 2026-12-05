@@ -47,7 +47,7 @@ template<view V> requires input_range<V> class chunk_view: public view_interface
             return x.parent_->remainder_ == 0;
         }
 
-        friend constexpr difference_type operator-(default_sentinel_t y, inner_iterator const& x)
+        friend constexpr difference_type operator-(default_sentinel_t, inner_iterator const& x)
             requires sized_sentinel_for<sentinel_t<V>, iterator_t<V>> {
             return ranges::min(
                 x.parent_->remainder_, ranges::end(x.parent_->base_) - *x.parent_->current_
@@ -124,7 +124,7 @@ template<view V> requires input_range<V> class chunk_view: public view_interface
                 && x.parent_->remainder_ != 0;
         }
 
-        friend constexpr difference_type operator-(default_sentinel_t y, outer_iterator const& x)
+        friend constexpr difference_type operator-(default_sentinel_t, outer_iterator const& x)
             requires sized_sentinel_for<sentinel_t<V>, iterator_t<V>> {
             auto const dist = ranges::end(x.parent_->base_) - *x.parent_->current_;
             if (dist < x.parent_->remainder_) { return dist == 0 ? 0 : 1; }
@@ -296,7 +296,7 @@ class chunk_view<V>: public view_interface<chunk_view<V>> {
             return (x.current_ - y.current_ + x.missing_ - y.missing_) / x.n_;
         }
 
-        friend constexpr difference_type operator-(default_sentinel_t y, iterator const& x)
+        friend constexpr difference_type operator-(default_sentinel_t, iterator const& x)
             requires sized_sentinel_for<sentinel_t<Base>, iterator_t<Base>> {
             return __div_ceil(x.end_ - x.current_, x.n_);
         }

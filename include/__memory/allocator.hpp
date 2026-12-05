@@ -239,13 +239,16 @@ template<class T> struct __non_allocating_allocator {
     constexpr __non_allocating_allocator(__non_allocating_allocator const&) noexcept = default;
     template<class U>
     constexpr __non_allocating_allocator(__non_allocating_allocator<U> const&) noexcept {}
+
+    friend constexpr bool
+    operator==(__non_allocating_allocator, __non_allocating_allocator) = default;
 };
 
 }  // namespace __detail
 
 template<class Alloc>
 concept __simple_allocator = requires(Alloc alloc, size_t n) {
-    { *alloc.allocate(n) } -> same_as<typename Alloc::value_type&>;
+    { *alloc.allocate(n) } -> same_as<typename remove_cvref_t<Alloc>::value_type&>;
     { alloc.deallocate(alloc.allocate(n), n) };
 } && copy_constructible<Alloc> && equality_comparable<Alloc>;
 
@@ -271,9 +274,11 @@ public:
 #endif
         if (numeric_limits<size_t>::max() / sizeof(T) < n) _THROW(std::bad_array_new_length());
         if constexpr (alignof(T) <= alignof(std::max_align_t))
-            return static_cast<T*>(__builtin_operator_new(n));
+            return static_cast<T*>(__builtin_operator_new(n * sizeof(T)));
         else
-            return static_cast<T*>(__builtin_operator_new(n, std::align_val_t(alignof(T))));
+            return static_cast<T*>(
+                __builtin_operator_new(n * sizeof(T), std::align_val_t(alignof(T)))
+            );
     }
     constexpr allocation_result<T*> allocate_at_least(size_t n) {
         return {.ptr = allocate(n), .count = n};
@@ -283,9 +288,9 @@ public:
         if !consteval { __error_no_runtime_heap_for_allocator(); }
 #endif
         if constexpr (alignof(T) <= alignof(std::max_align_t))
-            __builtin_operator_delete(p, n);
+            __builtin_operator_delete(p, n * sizeof(T));
         else
-            __builtin_operator_delete(p, n, std::align_val_t(alignof(T)));
+            __builtin_operator_delete(p, n * sizeof(T), std::align_val_t(alignof(T)));
     }
 };
 

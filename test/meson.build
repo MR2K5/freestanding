@@ -41,7 +41,18 @@ test_dep = declare_dependency(
     sources: files('../src/x64-crt0.cpp'),
 )
 
-test_cases = ['test_string', 'test_optional']
+test_cases = [
+    'test_string',
+    'test_optional',
+    'test_vector',
+    'test_uninit_algo',
+    'test_variant',
+    'test_any',
+    'test_cstring',
+    'test_simd',
+    'test_unique_ptr',
+    'test_function',
+]
 
 if get_option('cpp_rtti')
     test_cases += 'test_rtti'

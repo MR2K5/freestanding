@@ -1,4 +1,5 @@
 #include "tests.hpp"
+#include "unwind.h"
 #include <exception>
 #include <utility>
 
@@ -513,5 +514,719 @@ TEST(Exception_ExceptionPtr, CurrentExceptionInNestedCatches) {
     } catch (InnerEx const& i) { caught_inner = (i.id == 20); }
     CHECK_EQ(caught_inner, true);
 }
+namespace {
+
+// Define an arbitrary 8-byte class distinct from C++ ("GNUCC++\0" / "CLGNC++\0")
+inline constexpr std::uint64_t foreign_exception_class = 0x55534552464F524EuLL;  // "USERFORN"
+
+struct ForeignExceptionPayload {
+    ::_Unwind_Exception header;
+    int error_code;
+    bool* cleaned_up_flag;
+};
+
+// Cleanup callback required by Itanium ABI when the exception is consumed
+void foreign_cleanup(::_Unwind_Reason_Code reason, ::_Unwind_Exception* exc) noexcept {
+    static_cast<void>(reason);
+    auto* payload = reinterpret_cast<ForeignExceptionPayload*>(exc);
+    if (payload->cleaned_up_flag) { *payload->cleaned_up_flag = true; }
+}
+
+[[noreturn]] void
+raise_foreign_exception(int code, bool* cleanup_tracker, ::_Unwind_Exception* storage) {
+    auto* payload                     = reinterpret_cast<ForeignExceptionPayload*>(storage);
+    payload->header.exception_class   = foreign_exception_class;
+    payload->header.exception_cleanup = &foreign_cleanup;
+    payload->header.private_1         = 0;
+    payload->header.private_2         = 0;
+    payload->error_code               = code;
+    payload->cleaned_up_flag          = cleanup_tracker;
+
+    ::_Unwind_RaiseException(&payload->header);
+
+    // If unwinding fails or finds no handler, terminate
+    std::terminate();
+}
+
+struct DummyError {
+    int value = 42;
+};
+
+}  // namespace
+
+// =============================================================================
+// 1. Basic Interception and Type-Filter Skipping
+// =============================================================================
+
+TEST(foreign_exceptions, typed_catch_skips_and_catch_all_intercepts) {
+    alignas(ForeignExceptionPayload) char storage[sizeof(ForeignExceptionPayload)];
+    bool cleaned_up       = false;
+    bool caught_typed_std = false;
+    bool caught_typed_int = false;
+    bool caught_catch_all = false;
+
+    try {
+        try {
+            raise_foreign_exception(
+                101, &cleaned_up, reinterpret_cast<::_Unwind_Exception*>(storage)
+            );
+        } catch (std::exception const&) { caught_typed_std = true; } catch (int) {
+            caught_typed_int = true;
+        }
+    } catch (...) { caught_catch_all = true; }
+
+    CHECK_FALSE(caught_typed_std);
+    CHECK_FALSE(caught_typed_int);
+    CHECK_TRUE(caught_catch_all);
+    // Cleanup callback must be invoked when exiting catch(...) block
+    CHECK_TRUE(cleaned_up);
+}
+
+// =============================================================================
+// 3. Foreign Exception Rethrow (throw;)
+// =============================================================================
+
+TEST(foreign_exceptions, rethrow_preserves_foreign_exception) {
+    alignas(ForeignExceptionPayload) char storage[sizeof(ForeignExceptionPayload)];
+    bool cleaned_up = false;
+    int catch_depth = 0;
+
+    try {
+        try {
+            raise_foreign_exception(
+                303, &cleaned_up, reinterpret_cast<::_Unwind_Exception*>(storage)
+            );
+        } catch (...) {
+            ++catch_depth;
+            // While rethrowing, the exception is still in flight: must not be cleaned up yet
+            CHECK_FALSE(cleaned_up);
+            throw;  // Dispatches to _Unwind_Resume / personality rethrow
+        }
+    } catch (...) {
+        ++catch_depth;
+        CHECK_FALSE(cleaned_up);
+    }
+
+    CHECK_EQ(catch_depth, 2);
+    // Only after leaving the outermost catch handler is the foreign exception consumed
+    CHECK_TRUE(cleaned_up);
+}
+
+TEST(foreign_exceptions, catch_foreign_exception) {
+    alignas(ForeignExceptionPayload) char storage[sizeof(ForeignExceptionPayload)];
+    bool cleaned_up = false;
+
+    bool foreign_caught = false;
+
+    try {
+        raise_foreign_exception(505, &cleaned_up, reinterpret_cast<_Unwind_Exception*>(storage));
+    } catch (std::__foreign_exception const& e) {
+        foreign_caught = true;
+        CHECK_FALSE(cleaned_up);
+        CHECK_EQ(
+            e.what(), std::string_view(reinterpret_cast<char const*>(&foreign_exception_class), 8)
+        );
+    }
+
+    CHECK_TRUE(cleaned_up);
+    CHECK_TRUE(foreign_caught);
+}
+
+TEST(foreign_exceptions, foreign_current_ptr) {
+    alignas(ForeignExceptionPayload) char storage[sizeof(ForeignExceptionPayload)];
+    bool cleaned_up                 = false;
+    std::exception_ptr captured_ptr = nullptr;
+
+    try {
+        raise_foreign_exception(404, &cleaned_up, reinterpret_cast<_Unwind_Exception*>(storage));
+    } catch (...) { captured_ptr = std::current_exception(); }
+
+    CHECK_TRUE(cleaned_up);
+    CHECK_NE(captured_ptr, nullptr);
+}
+
+// =============================================================================
+// 4. Nested Exceptions with Foreign Exception in Flight
+// =============================================================================
+
+// TEST(foreign_exceptions, throw_with_nested_handles_uncapturable_exception) {
+//     alignas(ForeignExceptionPayload) char storage[sizeof(ForeignExceptionPayload)];
+//     bool cleaned_up = false;
+//     bool caught_outer = false;
+//     bool has_nested = false;
+
+//     try {
+//         try {
+//             raise_foreign_exception(404, &cleaned_up,
+//             reinterpret_cast<::_Unwind_Exception*>(storage));
+//         } catch (...) {
+//             // Attempt to nest the foreign exception inside a standard C++ exception.
+//             // Under [except.nested]: If current_exception() is null,
+//             // throw_with_nested does not wrap with nested_exception or captures null.
+//             std::throw_with_nested(DummyError{99});
+//         }
+//     } catch (const DummyError& err) {
+//         caught_outer = true;
+//         CHECK_EQ(err.value, 99);
+
+//         // Inspect if a nested exception was attached
+//         const auto* nested = dynamic_cast<const std::nested_exception*>(&err);
+//         if (nested && nested->nested_ptr() != nullptr) {
+//             has_nested = true;
+//         }
+
+//         // rethrow_if_nested must be a no-op if no valid nested exception exists
+//         bool rethrown_inner = false;
+//         try {
+//             std::rethrow_if_nested(err);
+//         } catch (...) {
+//             rethrown_inner = true;
+//         }
+//         CHECK_FALSE(rethrown_inner);
+//     } catch (...) {
+//         // Should not land here
+//         CHECK_TRUE(false);
+//     }
+
+//     CHECK_TRUE(caught_outer);
+//     CHECK_FALSE(has_nested);
+//     // The original foreign exception should be cleaned up once the catch(...) block exited
+//     CHECK_TRUE(cleaned_up);
+// }
+
+namespace {
+
+struct DummyException {};
+struct InnerException {};
+struct Level2Exception {};
+struct Level3Exception {};
+
+// Helper probe: records uncaught_exceptions() at destruction
+struct UncaughtProbe {
+    int* record_target = nullptr;
+    int expected_count = -1;
+    bool* ran_flag     = nullptr;
+
+    explicit UncaughtProbe(int* target, int expected = -1, bool* ran = nullptr) noexcept
+        : record_target(target), expected_count(expected), ran_flag(ran) {}
+
+    ~UncaughtProbe() noexcept {
+        int const count = std::uncaught_exceptions();
+        if (record_target) { *record_target = count; }
+        if (expected_count >= 0) { CHECK_EQ(count, expected_count); }
+        if (ran_flag) { *ran_flag = true; }
+    }
+};
+
+}  // namespace
+
+// =============================================================================
+// 1. Baseline Invariants (No Exceptions in Flight)
+// =============================================================================
+
+TEST(UncaughtExceptions, BaselineIsZero) {
+    // Idle thread state
+    CHECK_EQ(std::uncaught_exceptions(), 0);
+
+    // Inside a try block before throwing
+    try {
+        CHECK_EQ(std::uncaught_exceptions(), 0);
+    } catch (...) { CHECK_TRUE(false); }
+
+    CHECK_EQ(std::uncaught_exceptions(), 0);
+}
+
+TEST(UncaughtExceptions, NormalDestructionObservesZero) {
+    int observed_count = -1;
+    bool dtor_ran      = false;
+
+    { UncaughtProbe probe(&observed_count, 0, &dtor_ran); }
+
+    CHECK_TRUE(dtor_ran);
+    CHECK_EQ(observed_count, 0);
+    CHECK_EQ(std::uncaught_exceptions(), 0);
+}
+
+// =============================================================================
+// 2. Unwinding vs Handler Execution
+// =============================================================================
+
+TEST(UncaughtExceptions, ExactlyOneDuringSingleUnwind) {
+    int observed_during_unwind = -1;
+    bool dtor_ran              = false;
+    bool catch_ran             = false;
+
+    try {
+        UncaughtProbe probe(&observed_during_unwind, 1, &dtor_ran);
+        throw DummyException{};
+    } catch (DummyException const&) {
+        catch_ran = true;
+        // As soon as the handler begins, the exception is caught
+        CHECK_EQ(std::uncaught_exceptions(), 0);
+    }
+
+    CHECK_TRUE(dtor_ran);
+    CHECK_TRUE(catch_ran);
+    CHECK_EQ(observed_during_unwind, 1);
+    CHECK_EQ(std::uncaught_exceptions(), 0);
+}
+
+TEST(UncaughtExceptions, MultipleFramesInSingleUnwindAllObserveOne) {
+    int probe1_count = -1;
+    int probe2_count = -1;
+    int probe3_count = -1;
+
+    try {
+        UncaughtProbe p1(&probe1_count, 1);
+        {
+            UncaughtProbe p2(&probe2_count, 1);
+            {
+                UncaughtProbe p3(&probe3_count, 1);
+                throw DummyException{};
+            }
+        }
+    } catch (DummyException const&) { CHECK_EQ(std::uncaught_exceptions(), 0); }
+
+    CHECK_EQ(probe1_count, 1);
+    CHECK_EQ(probe2_count, 1);
+    CHECK_EQ(probe3_count, 1);
+}
+
+// =============================================================================
+// 3. True Nested Unwinding (Count > 1)
+// =============================================================================
+
+// This is the core reason std::uncaught_exceptions() exists:
+// A destructor runs during an unwind (count = 1), and inside that destructor,
+// a sub-operation throws and catches its own exception. During the inner unwind,
+// TWO exceptions are simultaneously active without calling std::terminate.
+TEST(UncaughtExceptions, NestingReachesTwoDuringDestructorUnwind) {
+    int inner_unwind_observed = -1;
+    bool inner_dtor_ran       = false;
+    bool outer_dtor_ran       = false;
+
+    struct OuterDtorThrowsSubScope {
+        int* inner_record;
+        bool* inner_flag;
+        bool* outer_flag;
+
+        ~OuterDtorThrowsSubScope() noexcept(false) {
+            // We are actively unwinding the outer exception
+            CHECK_EQ(std::uncaught_exceptions(), 1);
+
+            try {
+                // Stack frame inside the destructor
+                UncaughtProbe inner_probe(inner_record, 2, inner_flag);
+                throw InnerException{};
+            } catch (InnerException const&) {
+                // Inner exception was caught; outer is still in flight
+                CHECK_EQ(std::uncaught_exceptions(), 1);
+            }
+
+            // Exited inner catch; outer still in flight
+            CHECK_EQ(std::uncaught_exceptions(), 1);
+            *outer_flag = true;
+        }
+    };
+
+    try {
+        OuterDtorThrowsSubScope outer{&inner_unwind_observed, &inner_dtor_ran, &outer_dtor_ran};
+        throw DummyException{};
+    } catch (DummyException const&) { CHECK_EQ(std::uncaught_exceptions(), 0); }
+
+    CHECK_TRUE(inner_dtor_ran);
+    CHECK_TRUE(outer_dtor_ran);
+    CHECK_EQ(inner_unwind_observed, 2);
+    CHECK_EQ(std::uncaught_exceptions(), 0);
+}
+
+TEST(UncaughtExceptions, ThreeLevelSimultaneousNesting) {
+    int level3_observed = -1;
+
+    struct Level2Dtor {
+        int* target;
+        ~Level2Dtor() noexcept(false) {
+            CHECK_EQ(std::uncaught_exceptions(), 2);
+            try {
+                UncaughtProbe p(target, 3);
+                throw Level3Exception{};
+            } catch (Level3Exception const&) { CHECK_EQ(std::uncaught_exceptions(), 2); }
+        }
+    };
+
+    struct Level1Dtor {
+        int* target;
+        ~Level1Dtor() noexcept(false) {
+            CHECK_EQ(std::uncaught_exceptions(), 1);
+            try {
+                Level2Dtor l2{target};
+                throw Level2Exception{};
+            } catch (Level2Exception const&) { CHECK_EQ(std::uncaught_exceptions(), 1); }
+        }
+    };
+
+    try {
+        Level1Dtor l1{&level3_observed};
+        throw DummyException{};
+    } catch (DummyException const&) { CHECK_EQ(std::uncaught_exceptions(), 0); }
+
+    CHECK_EQ(level3_observed, 3);
+    CHECK_EQ(std::uncaught_exceptions(), 0);
+}
+
+// =============================================================================
+// 4. Rethrow Mechanics (throw; and std::rethrow_exception)
+// =============================================================================
+
+TEST(UncaughtExceptions, RethrowIncrementsBackToOneDuringUnwind) {
+    int observed_during_rethrow = -1;
+
+    try {
+        try {
+            throw DummyException{};
+        } catch (DummyException const&) {
+            CHECK_EQ(std::uncaught_exceptions(), 0);
+            UncaughtProbe probe(&observed_during_rethrow, 1);
+            throw;  // Re-enters unwinding phase
+        }
+    } catch (DummyException const&) { CHECK_EQ(std::uncaught_exceptions(), 0); }
+
+    CHECK_EQ(observed_during_rethrow, 1);
+    CHECK_EQ(std::uncaught_exceptions(), 0);
+}
+
+TEST(UncaughtExceptions, RethrowExceptionIncrementsDuringUnwind) {
+    std::exception_ptr ptr;
+    try {
+        throw DummyException{};
+    } catch (...) {
+        ptr = std::current_exception();
+        CHECK_EQ(std::uncaught_exceptions(), 0);
+    }
+
+    CHECK_NE(ptr, nullptr);
+    CHECK_EQ(std::uncaught_exceptions(), 0);
+
+    int observed_count = -1;
+    try {
+        UncaughtProbe probe(&observed_count, 1);
+        std::rethrow_exception(ptr);
+    } catch (DummyException const&) { CHECK_EQ(std::uncaught_exceptions(), 0); }
+
+    CHECK_EQ(observed_count, 1);
+    CHECK_EQ(std::uncaught_exceptions(), 0);
+}
+
+// =============================================================================
+// 5. Throwing a New Exception From Within Catch Block
+// =============================================================================
+
+TEST(UncaughtExceptions, ThrowingDifferentExceptionFromCatchBlock) {
+    // When an exception is thrown from inside a catch block, the outer exception
+    // is considered already caught (handler active), so the unwinder only counts
+    // the newly thrown exception as uncaught.
+    int observed_count = -1;
+
+    try {
+        try {
+            throw DummyException{};
+        } catch (DummyException const&) {
+            CHECK_EQ(std::uncaught_exceptions(), 0);
+            UncaughtProbe probe(&observed_count, 1);
+            throw InnerException{};  // Escapes the outer catch block
+        }
+    } catch (InnerException const&) { CHECK_EQ(std::uncaught_exceptions(), 0); }
+
+    CHECK_EQ(observed_count, 1);
+    CHECK_EQ(std::uncaught_exceptions(), 0);
+}
+
+struct ExA { int id{1}; };
+struct ExB { int id{2}; };
+struct ExC { int id{3}; };
+
+// =============================================================================
+// 1. Single Exception Lifecycle: Null -> Active -> Null
+// =============================================================================
+
+TEST(CaughtExceptions, SingleExceptionEntryActiveExit) {
+    // 1. Invariant at test entry
+    CHECK_EQ(abi::__cxa_globals.caught_exceptions, nullptr);
+    CHECK_EQ(abi::__cxa_globals.uncaught_exceptions, 0);
+
+    bool catch_ran = false;
+    abi::__cxa_exception_base* captured_head = nullptr;
+
+    try {
+        // Still null inside try prior to throw
+        CHECK_EQ(abi::__cxa_globals.caught_exceptions, nullptr);
+        throw ExA{10};
+    } catch (ExA& e) {
+        catch_ran = true;
+
+        // 2. Head must be populated immediately on entry to catch block
+        captured_head = abi::__cxa_globals.caught_exceptions;
+        CHECK_NE(captured_head, nullptr);
+
+        // Single exception in flight: list tail must terminate with nullptr
+        CHECK_EQ(captured_head->next, nullptr);
+
+        // Handler count must be active
+        CHECK_GE(captured_head->handler_count, 1u);
+
+        // If adjusted_ptr is implemented, it points to the bound reference
+        if (captured_head->adjusted_ptr != nullptr) {
+            CHECK_EQ(captured_head->adjusted_ptr, static_cast<void*>(&e));
+        }
+
+        // Uncaught counter is 0 because the exception has been caught
+        CHECK_EQ(abi::__cxa_globals.uncaught_exceptions, 0);
+    }
+
+    CHECK_TRUE(catch_ran);
+
+    // 3. Invariant at exit: must be restored to nullptr by __cxa_end_catch
+    CHECK_EQ(abi::__cxa_globals.caught_exceptions, nullptr);
+    CHECK_EQ(abi::__cxa_globals.uncaught_exceptions, 0);
+}
+
+// =============================================================================
+// 2. Nested Exceptions: LIFO Push and Pop Verification
+// =============================================================================
+
+TEST(CaughtExceptions, NestedExceptionStackOrdering) {
+    CHECK_EQ(abi::__cxa_globals.caught_exceptions, nullptr);
+
+    bool outer_ran = false;
+    bool inner_ran = false;
+
+    try {
+        throw ExA{100};
+    } catch (ExA&) {
+        outer_ran = true;
+        abi::__cxa_exception_base* outer_node = abi::__cxa_globals.caught_exceptions;
+        CHECK_NE(outer_node, nullptr);
+        CHECK_EQ(outer_node->next, nullptr);
+
+        try {
+            // Before throwing inner exception, head is still outer_node
+            CHECK_EQ(abi::__cxa_globals.caught_exceptions, outer_node);
+            throw ExB{200};
+        } catch (ExB&) {
+            inner_ran = true;
+            abi::__cxa_exception_base* inner_node = abi::__cxa_globals.caught_exceptions;
+
+            // Inner exception pushed to the head of the singly-linked list
+            CHECK_NE(inner_node, nullptr);
+            CHECK_NE(inner_node, outer_node);
+
+            // S-list structure: inner -> outer -> nullptr
+            CHECK_EQ(inner_node->next, outer_node);
+            CHECK_EQ(outer_node->next, nullptr);
+
+            CHECK_GE(inner_node->handler_count, 1u);
+            CHECK_GE(outer_node->handler_count, 1u);
+        }
+
+        // Exiting inner catch popped inner_node; outer_node is head again
+        CHECK_EQ(abi::__cxa_globals.caught_exceptions, outer_node);
+        CHECK_EQ(outer_node->next, nullptr);
+    }
+
+    CHECK_TRUE(outer_ran);
+    CHECK_TRUE(inner_ran);
+
+    // Completely clear after exiting outer catch
+    CHECK_EQ(abi::__cxa_globals.caught_exceptions, nullptr);
+}
+
+// =============================================================================
+// 3. Three-Level Deep Nesting
+// =============================================================================
+
+TEST(CaughtExceptions, ThreeLevelDeepStackOrdering) {
+    CHECK_EQ(abi::__cxa_globals.caught_exceptions, nullptr);
+
+    try {
+        throw ExA{1};
+    } catch (ExA&) {
+        auto* node_a = abi::__cxa_globals.caught_exceptions;
+        CHECK_NE(node_a, nullptr);
+        CHECK_EQ(node_a->next, nullptr);
+
+        try {
+            throw ExB{2};
+        } catch (ExB&) {
+            auto* node_b = abi::__cxa_globals.caught_exceptions;
+            CHECK_NE(node_b, nullptr);
+            CHECK_EQ(node_b->next, node_a);
+
+            try {
+                throw ExC{3};
+            } catch (ExC&) {
+                auto* node_c = abi::__cxa_globals.caught_exceptions;
+                CHECK_NE(node_c, nullptr);
+
+                // List order: C -> B -> A -> nullptr
+                CHECK_EQ(node_c->next, node_b);
+                CHECK_EQ(node_b->next, node_a);
+                CHECK_EQ(node_a->next, nullptr);
+            }
+
+            // Exited C: B -> A -> nullptr
+            CHECK_EQ(abi::__cxa_globals.caught_exceptions, node_b);
+            CHECK_EQ(node_b->next, node_a);
+        }
+
+        // Exited B: A -> nullptr
+        CHECK_EQ(abi::__cxa_globals.caught_exceptions, node_a);
+        CHECK_EQ(node_a->next, nullptr);
+    }
+
+    // Exited A: nullptr
+    CHECK_EQ(abi::__cxa_globals.caught_exceptions, nullptr);
+}
+
+// =============================================================================
+// 4. Rethrow (`throw;`): Node Identity & Handler Count Invariant
+// =============================================================================
+
+TEST(CaughtExceptions, RethrowMaintainsNodeIdentity) {
+    CHECK_EQ(abi::__cxa_globals.caught_exceptions, nullptr);
+
+    abi::__cxa_exception_base* inner_recorded_node = nullptr;
+    bool caught_rethrow = false;
+
+    try {
+        try {
+            throw ExA{42};
+        } catch (ExA&) {
+            inner_recorded_node = abi::__cxa_globals.caught_exceptions;
+            CHECK_NE(inner_recorded_node, nullptr);
+
+            // Re-throw: node must be kept alive across the unwind transition
+            throw;
+        }
+    } catch (ExA&) {
+        caught_rethrow = true;
+        abi::__cxa_exception_base* outer_node = abi::__cxa_globals.caught_exceptions;
+
+        // Rethrow must refer to the exact same abi::__cxa_exception_base instance
+        CHECK_EQ(outer_node, inner_recorded_node);
+        CHECK_EQ(outer_node->next, nullptr);
+        CHECK_GE(outer_node->handler_count, 1u);
+    }
+
+    CHECK_TRUE(caught_rethrow);
+    CHECK_EQ(abi::__cxa_globals.caught_exceptions, nullptr);
+}
+
+// =============================================================================
+// 5. Unwinding Escaping a Catch Block (Pop via Cleanup Landing Pad)
+// =============================================================================
+
+TEST(CaughtExceptions, ThrowingOutOfCatchPopsCaughtNode) {
+    CHECK_EQ(abi::__cxa_globals.caught_exceptions, nullptr);
+
+    abi::__cxa_exception_base* node_a = nullptr;
+    bool outer_caught_b = false;
+
+    try {
+        try {
+            throw ExA{1};
+        } catch (ExA&) {
+            node_a = abi::__cxa_globals.caught_exceptions;
+            CHECK_NE(node_a, nullptr);
+
+            // Throwing ExB escapes ExA's catch block.
+            // Phase 2 unwinding MUST run the cleanup for this catch block,
+            // calling __cxa_end_catch and popping node_a from caught_exceptions.
+            throw ExB{2};
+        }
+    } catch (ExB&) {
+        outer_caught_b = true;
+        auto* node_b = abi::__cxa_globals.caught_exceptions;
+
+        CHECK_NE(node_b, nullptr);
+        CHECK_NE(node_b, node_a);
+
+        // node_a must have been popped and destroyed; node_b is the sole node
+        CHECK_EQ(node_b->next, nullptr);
+    }
+
+    CHECK_TRUE(outer_caught_b);
+    CHECK_EQ(abi::__cxa_globals.caught_exceptions, nullptr);
+}
+
+// =============================================================================
+// 6. exception_ptr Capture: Reference Count vs Caught List Invariant
+// =============================================================================
+
+TEST(CaughtExceptions, ExceptionPtrPoppedFromListOnCatchExit) {
+    CHECK_EQ(abi::__cxa_globals.caught_exceptions, nullptr);
+    std::exception_ptr ptr;
+
+    try {
+        throw ExA{999};
+    } catch (...) {
+        ptr = std::current_exception();
+        CHECK_NE(abi::__cxa_globals.caught_exceptions, nullptr);
+    }
+
+    // Even though 'ptr' keeps the exception payload and header alive in memory,
+    // __cxa_end_catch must have unlinked it from caught_exceptions!
+    CHECK_EQ(abi::__cxa_globals.caught_exceptions, nullptr);
+
+    // Re-entering via rethrow_exception links it back into caught_exceptions
+    try {
+        std::rethrow_exception(ptr);
+    } catch (ExA&) {
+        CHECK_NE(abi::__cxa_globals.caught_exceptions, nullptr);
+        CHECK_EQ(abi::__cxa_globals.caught_exceptions->next, nullptr);
+    }
+
+    CHECK_EQ(abi::__cxa_globals.caught_exceptions, nullptr);
+}
 
 TEST_MAIN()
+
+
+// TODO see below
+/*
+Test Cases to Run Through This Harness
+
+    Basic RAII + noexcept pass-through:
+
+        outer() sets target_cfa (using __builtin_dwarf_cfa() or a helper frame), calls middle() noexcept, which calls inner(), which allocates a _Unwind_Exception (with exception_class = 0x5445535400000000ULL and a cleanup callback that sets bool deleted = true) and calls _Unwind_ForcedUnwind(exc, stop_fn, &target).
+
+        Verify: Destructors in inner() and middle() ran, noexcept on middle() did not call std::terminate(), stop_fn deleted exc, and longjmp landed cleanly back in outer().
+
+    catch (...) without throw; (auto-resume check):
+
+        Put try { inner(); } catch (...) { caught = true; } (no throw;) in middle().
+
+        Verify: caught == true, __cxa_end_catch() automatically called _Unwind_Resume(exc), and unwinding still reached outer().
+
+    catch (std::__forced_unwind&) with explicit throw;:
+
+        Put try { inner(); } catch (std::__forced_unwind&) { caught_forced = true; throw; } in middle().
+
+        Verify: caught_forced == true and unwinding resumed cleanly.
+
+    Escaping throw 42; inside catch (...) (must std::terminate()):
+
+        Override std::set_terminate to set a flag / longjmp out, then run try { inner(); } catch (...) { throw 42; }.
+
+        Verify: Your saved_count check in __cxa_end_catch() fired std::terminate().
+
+    Nested local try { throw 1; } catch (int) {} inside catch (...):
+
+        Put a locally caught throw 1 inside catch (...) during forced unwind.
+
+        Verify: Does not terminate, and still resumes the forced unwind when leaving the outer catch (...).
+
+    End-of-stack (_UA_END_OF_STACK) test:
+
+        Pass target_cfa = UINTPTR_MAX so stop_fn never matches any frame.
+
+        Verify: unwind_phase<3> reaches RIP == 0, zeros RSP, calls stop_fn one final time with _UA_END_OF_STACK set, and aborts cleanly instead of segfaulting.*/

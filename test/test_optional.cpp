@@ -6,12 +6,12 @@ namespace {
 
 // Tracks constructor and destructor calls to verify lifetime correctness
 struct LifetimeTracker {
-    static inline int default_constructs = 0;
+    [[maybe_unused]] static inline int default_constructs = 0;
     static inline int value_constructs   = 0;
     static inline int copy_constructs    = 0;
     static inline int move_constructs    = 0;
     static inline int copy_assigns       = 0;
-    static inline int move_assigns       = 0;
+    [[maybe_unused]] static inline int move_assigns       = 0;
     static inline int destructions       = 0;
 
     static void reset_counts() noexcept {

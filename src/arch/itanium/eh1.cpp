@@ -275,7 +275,7 @@ static bool execute_dwarf(
     while (p < end && curr_pc <= target_pc) {
         uint8_t op = std::to_integer<uint8_t>(*p++);
 
-        switch ((op >> 6) & 3) { // NOLINT
+        switch ((op >> 6) & 3) {  // NOLINT
         case 1: {
             uint8_t delta = op & 0x3f;
             curr_pc       = curr_pc + delta * fde.cie.code_align_factor;
@@ -443,10 +443,13 @@ static byte const* find_fde(uintptr_t target_ip) noexcept {
     return reinterpret_cast<byte const*>(*read_encoded_pointer(fde, table_enc, datarel_base));
 }
 
+// 1 -> phase1
+// 2 -> phase2
+// 3 -> forced unwind
 template<int Phase>
 [[clang::nouwtable, gnu::used]] static _Unwind_Reason_Code
 unwind_phase(_Unwind_Exception* exception_object, _Unwind_Context* ctx) noexcept {
-    static_assert(Phase == 1 || Phase == 2);
+    static_assert(Phase == 1 || Phase == 2 || Phase == 3);
     std::conditional_t<Phase == 1, _Unwind_Context, std::__empty> saved_ctx;
     constexpr auto fatal_error = Phase == 1 ? _URC_FATAL_PHASE1_ERROR : _URC_FATAL_PHASE2_ERROR;
     if constexpr (Phase == 1) {
@@ -487,10 +490,25 @@ unwind_phase(_Unwind_Exception* exception_object, _Unwind_Context* ctx) noexcept
         ctx->lsda         = reinterpret_cast<byte const*>(info.lsda);
         ctx->region_start = info.initial_location;
 
+        if constexpr (Phase == 3) {
+            // Execute stop fn
+            auto stop_fn = reinterpret_cast<_Unwind_Stop_Fn>(exception_object->private_2);
+            if (stop_fn == 0) return _URC_FATAL_PHASE2_ERROR;
+            auto ret = stop_fn(
+                1, _UA_FORCE_UNWIND | _UA_CLEANUP_PHASE, exception_object->exception_class,
+                exception_object, ctx, reinterpret_cast<void*>(exception_object->private_1)
+            );
+
+            if (ret != _URC_NO_REASON) return _URC_FATAL_PHASE2_ERROR;
+        }
+
         if (info.cie.personality_fn) {
             auto ua_phase = Phase == 1 ? _UA_SEARCH_PHASE : _UA_CLEANUP_PHASE;
             if (Phase == 2 && ctx->cfa == exception_object->private_1)
                 ua_phase |= _UA_HANDLER_FRAME;
+            else if constexpr (Phase == 3)
+                ua_phase |= _UA_FORCE_UNWIND;
+
             auto personality = reinterpret_cast<__personality_routine>(info.cie.personality_fn);
             auto ret =
                 personality(1, ua_phase, exception_object->exception_class, exception_object, ctx);
@@ -514,7 +532,18 @@ unwind_phase(_Unwind_Exception* exception_object, _Unwind_Context* ctx) noexcept
 
         apply_rules(rules, *ctx);
     }
-    return Phase == 1 ? _URC_END_OF_STACK : _URC_FATAL_PHASE2_ERROR;
+    if constexpr (Phase == 1 || Phase == 2) {
+        return Phase == 1 ? _URC_END_OF_STACK : _URC_FATAL_PHASE2_ERROR;
+    } else {
+        auto stop = reinterpret_cast<_Unwind_Stop_Fn>(exception_object->private_2);
+        ctx->regs[__builtin_dwarf_sp_column()] = 0;
+        ctx->cfa                               = 0;
+        stop(
+            1, _UA_CLEANUP_PHASE | _UA_FORCE_UNWIND, exception_object->exception_class,
+            exception_object, ctx, reinterpret_cast<void*>(exception_object->private_1)
+        );
+        return _URC_FATAL_PHASE2_ERROR;
+    }
 }
 
 static constexpr std::string_view __capture_asm = R"(
@@ -544,12 +573,10 @@ static constexpr std::string_view __capture_asm = R"(
         mov %%r9,  9*8(%%rsp)           # ctx->regs[9]  (R9)
         mov %%r10, 10*8(%%rsp)          # ctx->regs[10] (R10)
         mov %%r11, 11*8(%%rsp)          # ctx->regs[11] (R11)
-
-        mov %%rsp, %%rsi
-        call %P[next]
-
-        add %[size], %%rsp
     )";
+// mov %%rsp, %%rsi
+// call %P[next]
+// add %[size], %%rsp
 
 static_assert(alignof(_Unwind_Context) == 16);
 
@@ -558,18 +585,55 @@ template _Unwind_Reason_Code unwind_phase<2>(_Unwind_Exception*, _Unwind_Context
 
 [[gnu::naked, clang::nouwtable, gnu::noinline]] _Unwind_Reason_Code
 _Unwind_RaiseException(struct _Unwind_Exception* exception_object) {
-    asm((__capture_asm)
-        :
-        : [size] "i"(sizeof(_Unwind_Context) + 8), [next] "Ws"(&unwind_phase<1>)
-        : "memory");
-    asm("ret");
+    asm((__capture_asm) : : [size] "i"(sizeof(_Unwind_Context) + 8) : "memory");
+    asm(R"(
+        mov %%rsp, %%rsi
+        call %P[next]
+        add %[size], %%rsp
+        ret
+    )" ::[size] "i"(sizeof(_Unwind_Context) + 8),
+        [next] "Ws"(&unwind_phase<1>));
 }
 
 [[gnu::naked, clang::nouwtable, noreturn, gnu::noinline]] void
 _Unwind_Resume(struct _Unwind_Exception* exception_object) {
-    asm((__capture_asm)
+    asm((__capture_asm) : : [size] "i"(sizeof(_Unwind_Context) + 8) : "memory");
+    asm(R"(
+        mov %%rsp, %%rsi
+        cmpq $0, %c[priv2](%%rdi)
+        jne 1f
+        call %P[phase2]
+        jmp 2f
+
+    1:
+        call %P[forced]
+    2:
+        add %[size], %%rsp
+        jmp %P[abort]
+    )"
         :
-        : [size] "i"(sizeof(_Unwind_Context) + 8), [next] "Ws"(&unwind_phase<2>)
-        : "memory");
-    asm("jmp abort");
+        : [size] "i"(sizeof(_Unwind_Context) + 8), [phase2] "Ws"(&unwind_phase<2>),
+          [abort] "Ws"(&std::abort), [forced] "Ws"(&unwind_phase<3>),
+          [priv2] "i"(offsetof(_Unwind_Exception, private_2)));
+}
+
+[[gnu::naked, clang::nouwtable, gnu::noinline]] _Unwind_Reason_Code _Unwind_ForcedUnwind(
+    _Unwind_Exception* exception_object, _Unwind_Stop_Fn stop, void* stop_parameter
+) {
+    asm((__capture_asm) : : [size] "i"(sizeof(_Unwind_Context) + 8) : "memory");
+    asm(R"(
+        mov %%rdx, %c[priv1](%%rdi)
+        mov %%rsi, %c[priv2](%%rdi)
+        mov %%rsp, %%rsi
+
+        call %P[next]
+        add %[size], %%rsp
+        ret
+    )" ::[size] "i"(sizeof(_Unwind_Context) + 8),
+        [next] "Ws"(&unwind_phase<3>), [priv1] "i"(offsetof(_Unwind_Exception, private_1)),
+        [priv2] "i"(offsetof(_Unwind_Exception, private_2)));
+}
+
+[[gnu::nothrow]] bool __Unwind_Is_Forced(_Unwind_Exception const* exc) noexcept {
+    return exc->private_2 != 0;
 }

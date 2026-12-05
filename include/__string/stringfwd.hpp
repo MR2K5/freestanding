@@ -1,9 +1,11 @@
 #pragma once
 
-#include <__memory/allocator.hpp>
+// #include <__memory/allocator.hpp>
 #include <__string/char_traits.hpp>
 
 namespace std {
+    
+template<class T> class allocator;
 template<class Ch, class Tr = char_traits<Ch>, class Allocator = allocator<Ch>> class basic_string;
 template<class Ch, class Tr = char_traits<Ch>> class basic_string_view;
 

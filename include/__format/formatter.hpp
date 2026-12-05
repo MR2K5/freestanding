@@ -505,7 +505,7 @@ constexpr Out __format_string(
     auto out                 = ctx.out();
     size_t chars_len         = 0;
     unsigned const precision = spec.get_precision(ctx);
-    sv                       = sv.substr(0, precision);  // this too must be made unicode-aware
+    sv                       = sv.__substr(0, precision);  // this too must be made unicode-aware
 
     // Need to pre-calculate len
     if (spec.type == '?') {

@@ -30,27 +30,45 @@ public:
     requires(!is_same_v<scope_fail, remove_cvref_t<Fn>> && is_constructible_v<EF, Fn>)
     constexpr explicit scope_fail(
         Fn&& fn
-    ) noexcept(is_nothrow_constructible_v<EF, Fn> || is_nothrow_constructible_v<EF, Fn&>) try
+    ) noexcept(is_nothrow_constructible_v<EF, Fn> || is_nothrow_constructible_v<EF, Fn&>)
+#if _STD_HAS_EH
+        try
         : func_(__detail::forward_if_noexcept<EF, Fn, is_lvalue_reference_v<Fn>>(fn)),
           ue_(std::uncaught_exceptions()), active_(true) {
-    } catch (...) { fn(); }
+    } catch (...) {
+        fn();
+        throw;
+    }
+#else
+        : func_(__detail::forward_if_noexcept<EF, Fn, is_lvalue_reference_v<Fn>>(fn)),
+          active_(true) {
+    }
+#endif
 
     constexpr scope_fail(scope_fail&& o) noexcept(
         is_nothrow_move_constructible_v<EF> || is_nothrow_copy_constructible_v<EF>
     ) requires is_copy_constructible_v<EF> || is_nothrow_move_constructible_v<EF>
-        : func_(__detail::forward_if_noexcept<EF, EF>(o.func_)), ue_(o.ue_), active_(o.active_) {
+        : func_(__detail::forward_if_noexcept<EF, EF>(o.func_)),
+#if _STD_HAS_EH
+          ue_(o.ue_),
+#endif
+          active_(o.active_) {
         o.release();
     }
 
     constexpr void release() noexcept { active_ = false; }
 
     constexpr ~scope_fail() {
+#if _STD_HAS_EH
         if (active_ && std::uncaught_exceptions() > ue_) func_();
+#endif
     }
 
 private:
     [[no_unique_address]] EF func_;
+#if _STD_HAS_EH
     int ue_;
+#endif
     bool active_;
 };
 
@@ -67,25 +85,40 @@ public:
         Fn&& fn
     ) noexcept(is_nothrow_constructible_v<EF, Fn> || is_nothrow_constructible_v<EF, Fn&>)
         : func_(__detail::forward_if_noexcept<EF, Fn, is_lvalue_reference_v<Fn>>(fn)),
-          active_(true), ue_(std::uncaught_exceptions()) {}
+#if _STD_HAS_EH
+          ue_(std::uncaught_exceptions()),
+#endif
+          active_(true) {
+    }
 
     constexpr scope_success(scope_success&& o) noexcept(
         is_nothrow_move_constructible_v<EF> || is_nothrow_copy_constructible_v<EF>
     ) requires is_copy_constructible_v<EF> || is_nothrow_move_constructible_v<EF>
-        : func_(__detail::forward_if_noexcept<EF, EF>(o.func_)), active_(o.active_),
-          ue_(std::uncaught_exceptions()) {
+        : func_(__detail::forward_if_noexcept<EF, EF>(o.func_)),
+#if _STD_HAS_EH
+          ue_(std::uncaught_exceptions()),
+#endif
+          active_(o.active_) {
         o.release();
     }
 
     constexpr void release() noexcept { active_ = false; }
 
     constexpr ~scope_success() noexcept(noexcept(func_())) {
-        if (active_ && std::uncaught_exceptions() <= ue_) func_();
+        if (
+            active_
+#if _STD_HAS_EH
+            && std::uncaught_exceptions() <= ue_
+#endif
+        )
+            func_();
     }
 
 private:
     [[no_unique_address]] EF func_;
+#if _STD_HAS_EH
     int ue_;
+#endif
     bool active_;
 };
 
@@ -98,7 +131,7 @@ public:
     scope_exit(scope_exit const&)     = delete;
     void operator=(scope_exit const&) = delete;
 
-#if _STL_HAS_EH
+#if _STD_HAS_EH
     template<class Fn>
     requires(!is_same_v<remove_cvref_t<Fn>, scope_exit> && is_constructible_v<EF, Fn>)
     constexpr explicit scope_exit(
@@ -123,7 +156,9 @@ public:
     constexpr scope_exit(scope_exit&& o) noexcept(
         is_nothrow_move_constructible_v<EF> || is_nothrow_copy_constructible_v<EF>
     ) requires is_nothrow_move_constructible_v<EF> || is_copy_constructible_v<EF>
-        : func_(__detail::forward_if_noexcept<EF, EF>(o.func_)), active_(o.active_) {}
+        : func_(__detail::forward_if_noexcept<EF, EF>(o.func_)), active_(o.active_) {
+        o.release();
+    }
 
     constexpr void release() noexcept { active_ = false; }
 

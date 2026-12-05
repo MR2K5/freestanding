@@ -1,0 +1,131 @@
+#pragma once
+
+#include <cstdint>
+#include <numeric>
+#include <type_traits>
+#include <utility>
+
+namespace std {
+
+template<intmax_t N, intmax_t D = 1> class ratio {
+    static_assert(D != 0, "Ratio denominator cannot be 0");
+    static constexpr intmax_t sign = (D < 0) ? -1 : 1;
+    static constexpr auto g        = gcd(N < 0 ? -N : N, D < 0 ? -D : D);
+
+public:
+    static constexpr intmax_t num = sign * (N / g);
+    static constexpr intmax_t den = sign * (D / g);
+    using type                    = ratio<num, den>;
+};
+
+template<class R1, class R2> struct __ratio_multiply {
+    static constexpr auto g1 = gcd(R1::num, R2::den);
+    static constexpr auto g2 = gcd(R2::num, R1::den);
+    using type = ratio<(R1::num / g1) * (R2::num / g2), (R1::den / g2) * (R2::den / g1)>;
+};
+
+template<class A, class B> using ratio_multiply = __ratio_multiply<A, B>::type;
+
+template<class R1, class R2> struct ratio_add_impl {
+    static constexpr intmax_t g = gcd(R1::den, R2::den);
+#ifdef __SIZEOF_INT128__
+    static constexpr __int128_t num = static_cast<__int128_t>(R1::num) * (R2::den / g)
+                                    + static_cast<__int128_t>(R2::num) * (R1::den / g);
+    static constexpr __int128_t den = static_cast<__int128_t>(R1::den / g) * R2::den;
+    static constexpr __int128_t g2  = gcd(num < 0 ? -num : num, den);
+    static_assert(in_range<intmax_t>(num / g2) && in_range<intmax_t>(den / g2));
+    using type = ratio<static_cast<intmax_t>(num / g2), static_cast<intmax_t>(den / g2)>;
+#else
+    using type = ratio<R1::num*(R2::den / g) + R2::num*(R1::den / g), (R1::den / g) * R2::den>;
+#endif
+};
+
+template<class R1, class R2> using ratio_add = typename ratio_add_impl<R1, R2>::type;
+
+template<class R1, class R2> using ratio_subtract = ratio_add<R1, ratio<-R2::num, R2::den>>;
+template<class R1, class R2> using ratio_divide   = ratio_multiply<R1, ratio<R2::den, R2::num>>;
+
+template<class R1, class R2>
+inline constexpr bool ratio_equal_v = R1::num == R2::num && R1::den == R2::den;
+template<class R1, class R2> inline constexpr bool ratio_not_equal_v = !ratio_equal_v<R1, R2>;
+
+template<class R1, class R2>
+inline constexpr bool ratio_less_v = [] {
+#ifdef __SIZEOF_INT128__
+    return (static_cast<__int128_t>(R1::num) * R2::den)
+         < (static_cast<__int128_t>(R2::num) * R1::den);
+#else
+    if constexpr (R1::num == R2::num && R1::den == R2::den) {
+        return false;
+    } else if constexpr (R1::num <= 0 && R2::num > 0) {
+        return true;
+    } else if constexpr (R1::num >= 0 && R2::num <= 0) {
+        return false;
+    } else {
+        intmax_t n1 = (R1::num < 0) ? -R2::num : R1::num;
+        intmax_t d1 = (R1::num < 0) ? R2::den : R1::den;
+        intmax_t n2 = (R1::num < 0) ? -R1::num : R2::num;
+        intmax_t d2 = (R1::num < 0) ? R1::den : R2::den;
+
+        while (true) {
+            intmax_t q1 = n1 / d1;
+            intmax_t q2 = n2 / d2;
+            if (q1 != q2) return q1 < q2;
+
+            intmax_t r1 = n1 % d1;
+            intmax_t r2 = n2 % d2;
+            if (r2 == 0) return false;
+            if (r1 == 0) return true;
+
+            intmax_t next_n1 = d2, next_d1 = r2;
+            intmax_t next_n2 = d1, next_d2 = r1;
+            n1 = next_n1;
+            d1 = next_d1;
+            n2 = next_n2;
+            d2 = next_d2;
+        }
+    }
+#endif
+}();
+
+template<class R1, class R2> inline constexpr bool ratio_less_equal_v    = !ratio_less_v<R2, R1>;
+template<class R1, class R2> inline constexpr bool ratio_greater_v       = ratio_less_v<R2, R1>;
+template<class R1, class R2> inline constexpr bool ratio_greater_equal_v = !ratio_less_v<R1, R2>;
+
+template<class R1, class R2> struct ratio_equal: bool_constant<ratio_equal_v<R1, R2>> {};
+template<class R1, class R2> struct ratio_not_equal: bool_constant<ratio_not_equal_v<R1, R2>> {};
+template<class R1, class R2> struct ratio_less: bool_constant<ratio_less_v<R1, R2>> {};
+template<class R1, class R2> struct ratio_less_equal: bool_constant<ratio_less_equal_v<R1, R2>> {};
+template<class R1, class R2> struct ratio_greater: bool_constant<ratio_greater_v<R1, R2>> {};
+template<class R1, class R2>
+struct ratio_greater_equal: bool_constant<ratio_greater_equal_v<R1, R2>> {};
+
+//   using quecto = ratio<1, 1'000'000'000'000'000'000'000'000'000'000>;     // see below
+//   using ronto  = ratio<1,     1'000'000'000'000'000'000'000'000'000>;     // see below
+//   using yocto  = ratio<1,         1'000'000'000'000'000'000'000'000>;     // see below
+//   using zepto  = ratio<1,             1'000'000'000'000'000'000'000>;     // see below
+using atto  = ratio<1, 1'000'000'000'000'000'000>;
+using femto = ratio<1, 1'000'000'000'000'000>;
+using pico  = ratio<1, 1'000'000'000'000>;
+using nano  = ratio<1, 1'000'000'000>;
+using micro = ratio<1, 1'000'000>;
+using milli = ratio<1, 1'000>;
+using centi = ratio<1, 100>;
+using deci  = ratio<1, 10>;
+using deca  = ratio<10, 1>;
+using hecto = ratio<100, 1>;
+using kilo  = ratio<1'000, 1>;
+using mega  = ratio<1'000'000, 1>;
+using giga  = ratio<1'000'000'000, 1>;
+using tera  = ratio<1'000'000'000'000, 1>;
+using peta  = ratio<1'000'000'000'000'000, 1>;
+using exa   = ratio<1'000'000'000'000'000'000, 1>;
+//   using zetta  = ratio<            1'000'000'000'000'000'000'000, 1>;     // see below
+//   using yotta  = ratio<        1'000'000'000'000'000'000'000'000, 1>;     // see below
+//   using ronna  = ratio<    1'000'000'000'000'000'000'000'000'000, 1>;     // see below
+//   using quetta = ratio<1'000'000'000'000'000'000'000'000'000'000, 1>;     // see below
+
+template<class> inline constexpr bool __is_ratio_v = false;
+template<intmax_t N, intmax_t D> inline constexpr bool __is_ratio_v<ratio<N, D>> = true;
+
+}  // namespace std

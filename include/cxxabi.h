@@ -51,6 +51,8 @@ struct __cxa_exception_base: _Unwind_Exception {
     uint32_t handler_count;
     bool rethrow;
     bool is_dependent;
+    // bool is_forced;
+    uint16_t saved_count;
 
     void* adjusted_ptr;
     intptr_t handler_value;

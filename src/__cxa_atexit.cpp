@@ -42,8 +42,8 @@ void __cxa_finalize(void*) noexcept {
             if (entry.destructor) { entry.destructor(entry.arg); }
         }
 
-        for (auto p = __fini_array_start; p != __fini_array_end; ++p) {
-            (*p)();
+        for (auto p = __fini_array_end; p != __fini_array_start; ++p) {
+            (*(p - 1))();
         }
     }
     _CATCHALL {

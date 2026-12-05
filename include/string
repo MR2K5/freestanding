@@ -6,6 +6,7 @@
 #include <__functional/hash.hpp>
 #include <__iterator/adaptors.hpp>
 #include <__iterator/concepts.hpp>
+#include <__iterator/pointer_wrapper.hpp>
 #include <__memory/allocator.hpp>
 #include <__ranges/core.hpp>
 #include <__ranges/subrange.hpp>
@@ -81,9 +82,9 @@ public:
     using reference       = value_type&;
     using const_reference = value_type const&;
 
-    using iterator                  = Ch*;        // see [container.requirements]
-    using const_iterator            = Ch const*;  // see [container.requirements]
-    using reverse_iterator          = std::reverse_iterator<iterator>;
+    using iterator         = __detail::__pointer_wrapper<Ch>;        // see [container.requirements]
+    using const_iterator   = __detail::__pointer_wrapper<Ch const>;  // see [container.requirements]
+    using reverse_iterator = std::reverse_iterator<iterator>;
     using const_reverse_iterator    = std::reverse_iterator<const_iterator>;
     static constexpr size_type npos = size_type(-1);
 
@@ -335,7 +336,7 @@ public:
 
         if (n > capacity()) reserve(n);
 
-        Tr::assign(data() + size(), n, c);
+        Tr::assign(data() + size(), n - size(), c);
         __set_size(n);
         __set_null();
     }
@@ -909,7 +910,7 @@ public:
                           && ranges::greater_equal()(sv.data() + sv.size(), data() + pos)));
         return __replace_impl(
             pos, rlen, sv.size(), alias,
-            [=, this](Ch* tgt) {
+            [=](Ch* tgt) {
                 Ch const* src = sv.data();
                 Tr::move(tgt, src, sv.size());
             },
@@ -986,7 +987,7 @@ public:
         if (__is_short() && o.__is_short()) {
             ranges::swap_ranges(store.short_, o.store.short_);
         } else if (!__is_short() && !o.__is_short()) {
-            swap(store.long_, o.store.long_);
+            std::swap(store.long_, o.store.long_);
         } else {
             auto& s = __is_short() ? *this : o;
             auto& l = !__is_short() ? *this : o;
@@ -994,7 +995,7 @@ public:
             Ch tmp[short_capacity + 1];
             auto sz = s.__short_size();
             Tr::copy(tmp, s.__short_data(), sz + 1);
-            s.__move_long(std::move(tmp));
+            s.__move_long(std::move(l));
             Tr::copy(l.__short_data(), tmp, sz + 1);
             l.__set_short_size(sz);
         }
@@ -1149,6 +1150,10 @@ public:
     }
     constexpr size_type find_last_not_of(Ch c, size_type pos = npos) const noexcept {
         return find_last_not_of(view_type(std::addressof(c), 1), pos);
+    }
+
+    constexpr basic_string_view<Ch, Tr> __subview(size_type pos = 0, size_type n = npos) const noexcept {
+        return view_type(*this).__subview(pos, n);
     }
 
     constexpr basic_string substr(size_type pos = 0, size_type n = npos) const& {
@@ -1577,12 +1582,12 @@ constexpr bool operator==(
     basic_string<charT, traits, Allocator> const& lhs,
     basic_string<charT, traits, Allocator> const& rhs
 ) noexcept {
-    return lhs.subview() == rhs.subview();
+    return lhs.__subview() == rhs.__subview();
 }
 
 template<class charT, class traits, class Allocator>
 constexpr bool operator==(basic_string<charT, traits, Allocator> const& lhs, charT const* rhs) {
-    return lhs.subview() == rhs;
+    return lhs.__subview() == rhs;
 }
 
 template<class charT, class traits, class Allocator>
@@ -1590,17 +1595,17 @@ constexpr __sv_comp_cat<traits> operator<=>(
     basic_string<charT, traits, Allocator> const& lhs,
     basic_string<charT, traits, Allocator> const& rhs
 ) noexcept {
-    return lhs.subview() <=> rhs.subview();
+    return lhs.__subview() <=> rhs.__subview();
 }
 
 template<class charT, class traits, class Allocator>
 constexpr __sv_comp_cat<traits>
 operator<=>(basic_string<charT, traits, Allocator> const& lhs, charT const* rhs) {
-    return lhs.subview() <=> rhs;
+    return lhs.__subview() <=> rhs;
 }
 
-constexpr __string_except_base::__string_except_base(string const& s) noexcept
-    : std::__string_except_base(s.data()) {}
+constexpr __string_except_base::__string_except_base(string const& s)
+    : std::__string_except_base(s.data(), s.size()) {}
 
 inline namespace literals {
 inline namespace string_literals {

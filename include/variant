@@ -426,29 +426,31 @@ public:
             is_nothrow_constructible_v<Ts...[idx], T>
             || !is_nothrow_move_constructible_v<Ts...[idx]>
         ) {
-            emplace<idx>(FWD(t));
+            __emplace<idx>(FWD(t));
         } else {
-            emplace<idx>(Ts...[idx](FWD(t)));
+            __emplace<idx>(Ts...[idx](FWD(t)));
         }
         return *this;
     }
 
     template<size_t I, class... As>
     requires (is_constructible_v<Ts...[I], As...>)
-    constexpr Ts...[I]& emplace(As&&... as) {
+    constexpr Ts...[I]& __emplace(As&&... as) {
         __clear();
         std::construct_at(__get<I>(), FWD(as)...);
         active_ = I;
         return *__get<I>();
     }
+    template<size_t I, class... As>
+    requires (is_constructible_v<Ts...[I], As...>)
+    constexpr Ts...[I]& emplace(As&&... as) {
+        return __emplace<I>(FWD(as)...);
+    }
 
     template<size_t I, class U, class... As>
     requires (is_constructible_v<Ts...[I], initializer_list<U>, As...>)
     constexpr Ts...[I]& emplace(initializer_list<U> il, As&&... as) {
-        __clear();
-        std::construct_at(__get<I>(), il, FWD(as)...);
-        active_ = I;
-        return *__get<I>();
+        return __emplace<I>(il, FWD(as)...);
     }
 
     template<class T, class... As>

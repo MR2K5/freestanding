@@ -26,7 +26,7 @@ void __cxa_bad_typeid() {
 }  // namespace __cxxabiv1
 
 extern "C" [[noreturn]] void __stack_chk_fail() noexcept {
-    __debug_print("***Stack smashing detected***: aborting...");
+    __debug_print("***Stack smashing detected***\n");
     std::abort();
 }
 

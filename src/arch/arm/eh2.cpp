@@ -456,6 +456,9 @@ static void exception_cleanup(_Unwind_Reason_Code code, _Unwind_Control_Block* u
     if (exc->exceptionDestructor) exc->exceptionDestructor(exc->exception);
 }
 
+alignas(16) constinit thread_local std::byte emergency_buffer
+    [(sizeof(__cxa_exception) + sizeof(std::bad_alloc)) * 4];
+
 void* abi::__cxa_allocate_exception(size_t sz) {
     sz += sizeof(__cxa_exception);
 

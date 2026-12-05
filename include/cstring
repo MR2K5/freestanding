@@ -5,14 +5,14 @@
 namespace std {
 
 using ::memccpy;
-using ::memchr;
+// using ::memchr;
 using ::memcmp;
 using ::memcpy;
 using ::memmove;
 using ::memset;
 using ::memset_explicit;
 using ::strcat;
-using ::strchr;
+// using ::strchr;
 using ::strcmp;
 using ::strcpy;
 using ::strlen;
@@ -22,10 +22,10 @@ using ::strncat;
 using ::strncmp;
 using ::strncpy;
 using ::strndup;
-using ::strpbrk;
-using ::strrchr;
+// using ::strpbrk;
+// using ::strrchr;
 using ::strspn;
-using ::strstr;
+// using ::strstr;
 using ::strtok;
 
 // inline void* memcpy(void* __restrict s1, void const* __restrict s2, size_t n) noexcept {
@@ -64,42 +64,42 @@ using ::strtok;
 // inline int strncmp(char const* s1, char const* s2, size_t n) noexcept {
 //     return __builtin_strncmp(s1, s2, n);
 // }
-// inline void const* memchr(void const* s, int c, size_t n) noexcept {
-//     return __builtin_memchr(s, c, n);
-// }
-// inline void* memchr(void* s, int c, size_t n) noexcept {
-//     return __builtin_memchr(s, c, n);
-// }
-// inline char const* strchr(char const* s, int c) noexcept {
-//     return __builtin_strchr(s, c);
-// }
-// inline char* strchr(char* s, int c) noexcept {
-//     return __builtin_strchr(s, c);
-// }
+inline void const* memchr(void const* s, int c, size_t n) noexcept {
+    return __builtin_memchr(s, c, n);
+}
+inline void* memchr(void* s, int c, size_t n) noexcept {
+    return __builtin_memchr(s, c, n);
+}
+inline char const* strchr(char const* s, int c) noexcept {
+    return __builtin_strchr(s, c);
+}
+inline char* strchr(char* s, int c) noexcept {
+    return __builtin_strchr(s, c);
+}
 // inline size_t strcspn(char const* s1, char const* s2) noexcept {
 //     return __builtin_strcspn(s1, s2);
 // }
-// inline char const* strpbrk(char const* s1, char const* s2) noexcept {
-//     return __builtin_strpbrk(s1, s2);
-// }
-// inline char* strpbrk(char* s1, char const* s2) noexcept {
-//     return __builtin_strpbrk(s1, s2);
-// }
-// inline char const* strrchr(char const* s, int c) noexcept {
-//     return __builtin_strrchr(s, c);
-// }
-// inline char* strrchr(char* s, int c) noexcept {
-//     return __builtin_strrchr(s, c);
-// }
+inline char const* strpbrk(char const* s1, char const* s2) noexcept {
+    return __builtin_strpbrk(s1, s2);
+}
+inline char* strpbrk(char* s1, char const* s2) noexcept {
+    return __builtin_strpbrk(s1, s2);
+}
+inline char const* strrchr(char const* s, int c) noexcept {
+    return __builtin_strrchr(s, c);
+}
+inline char* strrchr(char* s, int c) noexcept {
+    return __builtin_strrchr(s, c);
+}
 // inline size_t strspn(char const* s1, char const* s2) noexcept {
 //     return __builtin_strspn(s1, s2);
 // }
-// inline char const* strstr(char const* s1, char const* s2) noexcept {
-//     return __builtin_strstr(s1, s2);
-// }
-// inline char* strstr(char* s1, char const* s2) noexcept {
-//     return __builtin_strstr(s1, s2);
-// }
+inline char const* strstr(char const* s1, char const* s2) noexcept {
+    return __builtin_strstr(s1, s2);
+}
+inline char* strstr(char* s1, char const* s2) noexcept {
+    return __builtin_strstr(s1, s2);
+}
 // inline char* strtok(char* s1, char const* s2) {
 //     return ::strtok(s1, s2);
 // }

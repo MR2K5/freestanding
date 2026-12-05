@@ -1,5 +1,8 @@
+#include "__memory/base.hpp"
 #include "eh.hpp"
+#include "emergency_allocate.hpp"
 #include "leb128.hpp"
+
 #include <atomic>
 #include <bit>
 #include <cassert>
@@ -8,10 +11,10 @@
 #include <cxxabi.h>
 #include <exception>
 #include <new>
+#include <string_view>
 #include <typeinfo>
 #include <unwind.h>
 #include <utility>
-
 
 using std::byte;
 
@@ -120,6 +123,8 @@ extern "C" _Unwind_Reason_Code __gxx_personality_v0(
     if (version != 1) return fatal;
 
     bool const is_native = (exceptionClass == our_class);
+    bool const is_forced = actions & _UA_FORCE_UNWIND;
+    if (is_forced) assert(!(actions & _UA_SEARCH_PHASE));
 
     // Fast-path: Phase 2 landing on the designated handler frame (native cached)
     if ((actions & _UA_HANDLER_FRAME) && is_native) {
@@ -154,26 +159,36 @@ extern "C" _Unwind_Reason_Code __gxx_personality_v0(
         }
         // 2. Exception specification (noexcept / throw(...))
         else if (type_filter < 0) {
-            return fatal;
+            if (!is_forced) return fatal;
         }
         // 3. Catch clause
         else {
             auto const* tp = read_type_descriptor(match.ttable_base, match.ttable_enc, type_filter);
 
-            // Foreign exceptions: only match catch (...)
-            if (!is_native && tp == nullptr) {
-                if (actions & _UA_SEARCH_PHASE) return _URC_HANDLER_FOUND;
-                if (actions & _UA_HANDLER_FRAME)
+            if (is_forced) {
+                if (tp == nullptr || *tp == typeid(std::__forced_unwind)) {
                     return install_context(
                         context, exceptionObject, match.landing_pad, type_filter
                     );
+                }
+            }
+
+            // Foreign exceptions: only match catch (...) and catch (__foreign_exception)
+            else if (!is_native) {
+                if (tp == nullptr || *tp == typeid(std::__foreign_exception)) {
+                    if (actions & _UA_SEARCH_PHASE) return _URC_HANDLER_FOUND;
+                    if (actions & _UA_HANDLER_FRAME)
+                        return install_context(
+                            context, exceptionObject, match.landing_pad, type_filter
+                        );
+                }
             }
 
             // Native exceptions: check catch (...) or RTTI match
-            if (is_native && (actions & _UA_SEARCH_PHASE)) {
+            else if (is_native && (actions & _UA_SEARCH_PHASE)) {
                 __cxa_exception_base* cxa = cxa_from_unwind(exceptionObject);
-                __cxa_exception* orig = chase_cxa_from_base(cxa);
-                void* cppobj         = orig->stored_exception;
+                __cxa_exception* orig     = chase_cxa_from_base(cxa);
+                void* cppobj              = orig->stored_exception;
 
                 if (tp == nullptr || tp->__can_catch(orig->exception_type, false, cppobj)) {
                     cxa->landing_pad   = match.landing_pad;
@@ -194,6 +209,7 @@ extern "C" _Unwind_Reason_Code __gxx_personality_v0(
 // Gets the __cxa_exception from its stored object
 static __cxa_exception* cxa_from_except_ptr(void* ex) noexcept {
     assert(ex != nullptr);
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
     return reinterpret_cast<__cxa_exception*>(
         reinterpret_cast<uintptr_t>(ex) - offsetof(__cxa_exception, stored_exception)
     );
@@ -202,6 +218,7 @@ static __cxa_exception* cxa_from_except_ptr(void* ex) noexcept {
 void* __cxa_allocate_exception(size_t n) {
     auto size            = n + sizeof(__cxa_exception);
     __cxa_exception* exc = (__cxa_exception*)::operator new(size, std::nothrow);
+    if (!exc) exc = (__cxa_exception*)std::__emergency_allocate(size);
     if (!exc) std::terminate();
     exc = std::construct_at(exc);
 
@@ -210,12 +227,17 @@ void* __cxa_allocate_exception(size_t n) {
     exc->refcount      = 0;
     exc->rethrow       = false;
     exc->is_dependent  = false;
+    // exc->is_forced     = false;
 
     return exc->stored_exception;
 }
 
 void __cxa_free_exception(void* thrown) noexcept {
-    ::operator delete(cxa_from_except_ptr(thrown));
+    auto base = cxa_from_except_ptr(thrown);
+    if (std::__is_emergency_ptr(base))
+        std::__emergency_free(base);
+    else
+        ::operator delete(base);
 }
 
 static void destroy_wrapper(_Unwind_Reason_Code, _Unwind_Exception* ex) noexcept {
@@ -245,28 +267,27 @@ void __cxa_throw(void* thrown, std::type_info const* tinfo, void (*dest)(void*))
 
 void* __cxa_get_exception_ptr(void* unwind_) noexcept {
     _Unwind_Exception* ue = static_cast<_Unwind_Exception*>(unwind_);
-    auto cxa              = chase_cxa_from_base(cxa_from_unwind(ue));
-    return cxa->stored_exception;
+    if (ue->exception_class == our_class) {
+        auto cxa = chase_cxa_from_base(cxa_from_unwind(ue));
+        return cxa->stored_exception;
+    } else {
+        return std::__start_lifetime_as<std::__foreign_exception>(ue);
+    }
 }
 
 void* __cxa_begin_catch(void* unwind_) noexcept {
     _Unwind_Exception* ue = static_cast<_Unwind_Exception*>(unwind_);
+    __cxa_exception_base* cxa;
+
     if (ue->exception_class == our_class) {
-        auto cxa                           = cxa_from_unwind(ue);
-        cxa->handler_count                += 1;
+        cxa                                = cxa_from_unwind(ue);
         __cxa_globals.uncaught_exceptions -= 1;
 
-        if (__cxa_globals.caught_exceptions != cxa) {
-            cxa->next = std::exchange(__cxa_globals.caught_exceptions, cxa);
-        }
-        cxa->rethrow = false;
-        return cxa->adjusted_ptr;
     } else {
         // Foreign exception
         // Allocate a dummy marker, and put the unwind_header into private_1 of the dummy.
         // The dummy's unwind_header is never used
         // This dummy lives until cxa_end_catch
-        __cxa_exception_base* cxa;
         if (__cxa_globals.caught_exceptions
             && __cxa_globals.caught_exceptions->private_1 == reinterpret_cast<uintptr_t>(ue)) {
             cxa = __cxa_globals.caught_exceptions;
@@ -279,16 +300,18 @@ void* __cxa_begin_catch(void* unwind_) noexcept {
             nw->private_1       = reinterpret_cast<uintptr_t>(ue);
             nw->refcount        = 1;
             nw->handler_count   = 0;
+            // nw->is_forced       = __Unwind_Is_Forced(ue);
+            cxa->saved_count = __cxa_globals.uncaught_exceptions;
         }
-
-        cxa->handler_count += 1;
-        if (__cxa_globals.caught_exceptions != cxa) {
-            cxa->next = std::exchange(__cxa_globals.caught_exceptions, cxa);
-        }
-
-        cxa->rethrow = false;
-        return nullptr;
     }
+
+    cxa->handler_count += 1;
+    if (__cxa_globals.caught_exceptions != cxa) {
+        cxa->next = std::exchange(__cxa_globals.caught_exceptions, cxa);
+    }
+    cxa->rethrow = false;
+
+    return __cxa_get_exception_ptr(unwind_);
 }
 
 void __cxa_end_catch() noexcept {
@@ -302,9 +325,19 @@ void __cxa_end_catch() noexcept {
         if (cxa->exception_class == our_class) {
             __cxa_decrement_exception_refcount(cxa);
         } else {
-            assert(!cxa->is_dependent);  // Foreign cannot be in std::rethrow_exception
-            _Unwind_DeleteException(reinterpret_cast<_Unwind_Exception*>(cxa->private_1));
+            assert(!cxa->is_dependent);  // Foreign cannot be in std::rethrow_exception, it captures
+            // by make_exception_ptr which creates a new c++ exception
+            auto* ue         = reinterpret_cast<_Unwind_Exception*>(cxa->private_1);
+            auto saved_count = cxa->saved_count;
+            bool const reth  = cxa->rethrow;
             __cxa_free_exception(static_cast<__cxa_exception*>(cxa)->stored_exception);
+
+            if (__Unwind_Is_Forced(ue)) {
+                if (__cxa_globals.uncaught_exceptions != saved_count) std::terminate();
+                if (!reth) _Unwind_Resume(ue);
+            } else {
+                _Unwind_DeleteException(ue);
+            }
         }
     }
 }
@@ -313,13 +346,17 @@ void __cxa_rethrow() {
     auto cxa = __cxa_globals.caught_exceptions;
     if (!cxa) std::terminate();
 
-    __cxa_globals.uncaught_exceptions += 1;
-    cxa->rethrow                       = true;
+    cxa->rethrow = true;
 
     if (cxa->exception_class == our_class) {
+        __cxa_globals.uncaught_exceptions += 1;
         _Unwind_RaiseException(cxa);
     } else {
-        _Unwind_RaiseException(reinterpret_cast<_Unwind_Exception*>(cxa->private_1));
+        auto* ue = reinterpret_cast<_Unwind_Exception*>(cxa->private_1);
+        if (__Unwind_Is_Forced(ue))
+            _Unwind_Resume(ue);
+        else
+            _Unwind_RaiseException(ue);
     }
     call_terminate(cxa);
 }
@@ -361,11 +398,21 @@ void __cxa_decrement_exception_refcount(__cxa_exception_base* base) noexcept {
 
 std::exception_ptr std::current_exception() noexcept {
     auto top = abi::__cxa_globals.caught_exceptions;
-    if (!top || top->exception_class != abi::our_class) return nullptr;
+    if (!top) return nullptr;
 
-    auto cxa = abi::chase_cxa_from_base(top);
-    abi::__cxa_increment_exception_refcount(cxa);
-    return exception_ptr(cxa);
+    if (top->exception_class == abi::our_class) {
+        auto cxa = abi::chase_cxa_from_base(top);
+        abi::__cxa_increment_exception_refcount(cxa);
+        return exception_ptr(cxa);
+    } else if (__Unwind_Is_Forced(top)) {
+        __forced_unwind fu;
+        fu.exception_class = top->exception_class;
+        return make_exception_ptr(fu);
+    } else {
+        __foreign_exception fe;
+        fe.exception_class = top->exception_class;
+        return make_exception_ptr(fe);
+    }
 }
 
 void std::rethrow_exception(exception_ptr p) {
@@ -389,4 +436,10 @@ void std::rethrow_exception(exception_ptr p) {
     abi::call_terminate(exc);
 }
 
-// TODO how do we handle throwing destructors? who calls terminate?
+std::string_view std::__foreign_exception::what() const noexcept {
+    return string_view(reinterpret_cast<char const*>(&exception_class), 8);
+}
+
+std::string_view std::__forced_unwind::what() const noexcept {
+    return string_view(reinterpret_cast<char const*>(&exception_class), 8);
+}

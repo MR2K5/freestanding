@@ -1,6 +1,7 @@
 #pragma once
 
 #include "tests.hpp"
+#include <exception>
 #include <print>
 #include <string_view>
 
@@ -86,9 +87,9 @@ inline bool filter_match(std::string_view filter, std::string_view suite, std::s
     }
 
     std::string_view positive =
-        (dash_pos != std::string_view::npos) ? filter.substr(0, dash_pos) : filter;
+        (dash_pos != std::string_view::npos) ? filter.__substr(0, dash_pos) : filter;
     std::string_view negative =
-        (dash_pos != std::string_view::npos) ? filter.substr(dash_pos + 1) : "";
+        (dash_pos != std::string_view::npos) ? filter.__substr(dash_pos + 1) : "";
 
     // Remove any trailing colon from positive part (e.g. "PosA:-NegB" leaves "PosA:")
     while (positive.ends_with(':')) { positive.remove_suffix(1); }
@@ -96,7 +97,7 @@ inline bool filter_match(std::string_view filter, std::string_view suite, std::s
     // 1. Check negative filter (if matched, exclude immediately)
     while (!negative.empty()) {
         auto colon           = negative.find(':');
-        std::string_view pat = negative.substr(0, colon);
+        std::string_view pat = negative.__substr(0, colon);
         if (!pat.empty() && match_single_pattern(pat, suite, name)) { return false; }
         if (colon == std::string_view::npos) break;
         negative.remove_prefix(colon + 1);
@@ -108,7 +109,7 @@ inline bool filter_match(std::string_view filter, std::string_view suite, std::s
     // 2. Check positive filter
     while (!positive.empty()) {
         auto colon           = positive.find(':');
-        std::string_view pat = positive.substr(0, colon);
+        std::string_view pat = positive.__substr(0, colon);
         if (!pat.empty() && match_single_pattern(pat, suite, name)) { return true; }
         if (colon == std::string_view::npos) break;
         positive.remove_prefix(colon + 1);
@@ -163,7 +164,7 @@ inline int run_all_tests(int argc, char const* const* argv) {
 
         // Support both --gtest_filter=PATTERN and --gtest_filter PATTERN
         if (arg.starts_with("--gtest_filter=")) {
-            filter = arg.substr(15);
+            filter = arg.__substr(15);
             continue;
         }
         if (arg == "--gtest_filter" && i + 1 < argc) {
@@ -173,7 +174,7 @@ inline int run_all_tests(int argc, char const* const* argv) {
 
         // Support standard -k and --filter
         if (arg.starts_with("--filter=")) {
-            filter = arg.substr(9);
+            filter = arg.__substr(9);
             continue;
         }
         if ((arg == "-k" || arg == "--filter") && i + 1 < argc) {
@@ -202,13 +203,21 @@ inline int run_all_tests(int argc, char const* const* argv) {
             std::println("[ RUN      ] {}.{}", t->suite, t->test_name);
 
             current_test = t;
-            
-            try {
+
+            _TRY {
                 t->run();
-            } catch (std::exception const& ex) {
+            }
+#if _STD_HAS_EH
+            catch (std::exception const& ex) {
                 t->failed = true;
                 t->reason = ex.what();
-            } catch (...) {
+            }
+            catch (std::__foreign_exception const&) {
+                t->failed = true;
+                t->reason = "Foreign exception";
+            }
+#endif
+            _CATCHALL {
                 t->failed = true;
                 t->reason = "Unknown exception";
             }

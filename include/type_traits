@@ -406,7 +406,7 @@ template<class... As> using __common_type_t = common_type<As...>::type;
 struct __empty {
     __empty() = default;
     constexpr __empty(auto&&...) noexcept {};
-    __empty& operator=(auto&&) noexcept {return *this;}
+    __empty& operator=(auto&&) noexcept { return *this; }
 };
 template<class... As>
 struct common_type: __builtin_common_type<__common_type_t, type_identity, __empty, As...> {};
@@ -435,63 +435,113 @@ template<class T> consteval bool is_within_lifetime(T const* ptr) noexcept {
     return __builtin_is_within_lifetime(ptr);
 }
 
-// Common ref
+template<class From, class To> struct __copy_cv {
+    using type = To;
+};
+template<class From, class To> struct __copy_cv<From const, To> {
+    using type = To const;
+};
+template<class From, class To> struct __copy_cv<From volatile, To> {
+    using type = To volatile;
+};
+template<class From, class To> struct __copy_cv<From const volatile, To> {
+    using type = To const volatile;
+};
 
-// ============================================================================
-// 1. Customization Point & Variadic Infrastructure
-// ============================================================================
+template<class From, class To> using __copy_cv_t = typename __copy_cv<From, To>::type;
 
-// Standard customization point template for user-defined proxy references
+template<class From, class To> struct __copy_cvref {
+    using type = __copy_cv_t<From, To>;
+};
+template<class From, class To> struct __copy_cvref<From&, To> {
+    using type = add_lvalue_reference_t<__copy_cv_t<From, To>>;
+};
+template<class From, class To> struct __copy_cvref<From&&, To> {
+    using type = add_rvalue_reference_t<__copy_cv_t<From, To>>;
+};
+template<class From, class To> using __copy_cvref_t = __copy_cvref<From, To>::type;
+
+// common_reference
 template<class T, class U, template<class> class TQual, template<class> class UQual>
 struct basic_common_reference {};
 
-// Variadic forward declarations
-template<class... T> struct common_reference;
-template<class... T> using common_reference_t = typename common_reference<T...>::type;
-
-// 0 Types base case
-template<> struct common_reference<> {};
-
-// 1 Type base case
+template<class... Ts> struct common_reference;
 template<class T> struct common_reference<T> {
     using type = T;
 };
 
-// ============================================================================
-// 2. Binary Resolution Engine (2 Types)
-// ============================================================================
-namespace __cr_det {
-// Evaluates the ternary conditional expression result to preserve reference types
-template<class T, class U> auto __cond_res(int) -> decltype(true ? declval<T>() : declval<U>());
-template<class T, class U> auto __cond_res(...) -> void;
-template<class T, class U> using __cond_res_t = decltype(__cond_res<T, U>(0));
+namespace __detail {
 
-// Base fallback struct
-template<class T, class U, class = void> struct __binary_ref {};
+template<class T> using __rval_t = add_rvalue_reference_t<remove_reference_t<T>>;
 
-// Path A: Ternary expression successfully resolves a common reference
-template<class T, class U> requires(!__is_same(__cond_res_t<T, U>, void))
-struct __binary_ref<T, U, void> {
-    using type = __cond_res_t<T, U>;
+template<class T> concept __is_ref = is_reference_v<T>;
+
+template<class A, class B> struct simple_common_ref {};
+template<class A, class B> requires requires {
+    { false ? declval<__copy_cv_t<B, A>&>() : declval<__copy_cv_t<A, B>&>() } -> __is_ref;
+} struct simple_common_ref<A&, B&> {
+    using type = decltype(false ? declval<__copy_cv_t<B, A>&>() : declval<__copy_cv_t<A, B>&>());
+};
+template<class A, class B> requires requires {
+    typename simple_common_ref<A&, B&>::type;
+    requires is_convertible_v<A&&, __rval_t<typename simple_common_ref<A&, B&>::type>>;
+    requires is_convertible_v<B&&, __rval_t<typename simple_common_ref<A&, B&>::type>>;
+} struct simple_common_ref<A&&, B&&> {
+    using type = __rval_t<typename simple_common_ref<A&, B&>::type>;
 };
 
-// Path B: Ternary expression fails, fall back strictly to common_type conversion
-template<class T, class U> requires(__is_same(__cond_res_t<T, U>, void)) && requires {
-    typename common_type<T, U>::type;
-} struct __binary_ref<T, U, void> {
-    using type = typename common_type<T, U>::type;
-};
-}  // namespace __cr_det
+template<class A, class B> struct simple_common_ref<A&, B&&>: simple_common_ref<A&, B const&> {};
+template<class A, class B> struct simple_common_ref<A&&, B&>: simple_common_ref<A const&, B&> {};
 
-// Primary 2-type evaluator inheriting the constrained resolution path
-template<class T, class U> struct common_reference<T, U>: __cr_det::__binary_ref<T, U> {};
+template<class T1, class T2, class S>
+concept __common_ref_bullet_1 = is_reference_v<T1> && is_reference_v<T2>
+                             && is_convertible_v<add_pointer_t<T1>, add_pointer_t<S>>
+                             && is_convertible_v<add_pointer_t<T2>, add_pointer_t<S>>;
 
-// ============================================================================
-// 3. Variadic Reduction Loop (> 2 Types)
-// ============================================================================
-template<class T, class U, class... V> struct common_reference<T, U, V...> {
-    using type = common_reference_t<common_reference_t<T, U>, V...>;
+template<class CVR> struct __common_ref_qual {
+    template<class X> using addcv = __copy_cvref_t<CVR, X>;
 };
+
+template<class T> consteval T __val();
+
+struct __empty {
+    constexpr __empty(auto&&...) noexcept {}
+};
+
+template<class T1, class T2>
+using __get_basic_common_ref = basic_common_reference<
+    remove_cvref_t<T1>, remove_cvref_t<T2>, __common_ref_qual<T1>::template addcv,
+    __common_ref_qual<T2>::template addcv>;
+
+template<class T1, class T2> consteval auto common_ref_impl() {
+    if constexpr (requires {
+                      typename simple_common_ref<T1, T2>::type;
+                      requires __common_ref_bullet_1<
+                          T1, T2, typename simple_common_ref<T1, T2>::type>;
+                  }) {
+        return simple_common_ref<T1, T2>();
+    } else if constexpr (requires { typename __get_basic_common_ref<T1, T2>::type; }) {
+        return __get_basic_common_ref<T1, T2>();
+    } else if constexpr (requires { false ? __val<T1>() : __val<T2>(); }) {
+        return type_identity<decltype(false ? __val<T1>() : __val<T2>())>();
+    } else if constexpr (requires { typename common_type_t<T1, T2>; }) {
+        return common_type<T1, T2>();
+    } else {
+        return __empty();
+    }
+}
+
+}  // namespace __detail
+
+template<class T1, class T2>
+struct common_reference<T1, T2>: decltype(__detail::common_ref_impl<T1, T2>()) {};
+
+template<class... Ts> using common_reference_t = common_reference<Ts...>::type;
+
+template<class T1, class T2, class... Ts> requires requires { typename common_reference_t<T1, T2>; }
+struct common_reference<T1, T2, Ts...>: common_reference<common_reference_t<T1, T2>, Ts...> {};
+
+static_assert(is_same_v<common_reference_t<int&, int&&>, int const&>);
 
 // ============================================================================
 // The Concept-Based Swappable Engine (C++17 Traits via C++26 Concepts)
@@ -558,8 +608,7 @@ namespace __detail {
 template<size_t I> struct __priority_tag: __priority_tag<I - 1> {};
 template<> struct __priority_tag<0> {};
 
-template<class T, class... Ts> inline constexpr bool is_one_of_v 
-= (__is_same(T, Ts) || ...);
+template<class T, class... Ts> inline constexpr bool is_one_of_v = (__is_same(T, Ts) || ...);
 
 }  // namespace __detail
 
@@ -571,32 +620,34 @@ static constexpr bool __converts_from_any_cvref = disjunction_v<
     is_constructible<T, W const&>, is_convertible<W const&, T>, is_constructible<T, W const>,
     is_convertible<W const, T>>;
 
-template<class From, class To> struct __copy_cv {
-    using type = To;
-};
-template<class From, class To> struct __copy_cv<From const, To> {
-    using type = To const;
-};
-template<class From, class To> struct __copy_cv<From volatile, To> {
-    using type = To volatile;
-};
-template<class From, class To> struct __copy_cv<From const volatile, To> {
-    using type = To const volatile;
-};
-
-template<class From, class To> using __copy_cv_t = typename __copy_cv<From, To>::type;
-
-template<class T> inline constexpr bool __is_structured_binding_v = requires {__builtin_structured_binding_size(T);};
+template<class T>
+inline constexpr bool __is_structured_binding_v =
+    requires { __builtin_structured_binding_size(T); };
 template<class T>
 inline constexpr size_t __structured_binding_size_v = __builtin_structured_binding_size(T);
 
 template<size_t I, class T>
 requires __is_structured_binding_v<T> && (__structured_binding_size_v<T> > I)
 using __structured_binding_element_t = decltype([](T&& t) {
-    auto&& [...ts] = FWD(t);
+    auto&& [... ts] = FWD(t);
     return type_identity<decltype(ts...[I])>();
 }(declval<T&&>()))::type;
 
+template<class F, class FnPtr> inline constexpr bool __is_static_call_op = false;
+
+template<class F, class R, class... As>
+inline constexpr bool __is_static_call_op<F, R (*)(As...)> =
+    requires { F::operator()(declval<As>()...); };
+
+template<class F, class R, class... As>
+inline constexpr bool __is_static_call_op<F, R (*)(As...) noexcept> =
+    requires { F::operator()(declval<As>()...); };
+
+
+    template<class T>
+    using __forward_keep_trivial_param_t = conditional_t<
+        is_trivially_copyable_v<T> && sizeof(T) <= 2 * sizeof(void*), T,
+        T&&>;  // TODO might need per-arch bound
 
 }  // namespace std
 

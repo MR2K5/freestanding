@@ -1,0 +1,251 @@
+#pragma once
+
+#include <__memory/unique_ptr.hpp>
+#include <cstddef>
+#include <initializer_list>
+#include <type_traits>
+#include <typeinfo>
+#include <utility>
+
+namespace std {
+
+class any {
+public:
+    // [any.cons], construction and destruction
+    constexpr any() noexcept = default;
+
+    any(any const& other): vtable(other.vtable) {
+        if (vtable) vtable->copy(buffer, other.buffer);
+    }
+
+    any(any&& other) noexcept: vtable(other.vtable) {
+        if (vtable) vtable->move(buffer, other.buffer);
+        other.reset();
+    }
+
+    template<class T, class VT = decay_t<T>>
+    requires(!same_as<VT, any> && !__is_specialization_of_v<in_place_type_t, VT>)
+         && is_copy_constructible_v<VT> any(T&& value) {
+        __emplace<T>(FWD(value));
+    }
+
+    template<class T, class... Args, class VT = decay_t<T>>
+    requires(is_copy_constructible_v<VT> && is_constructible_v<VT, Args...>)
+    explicit any(in_place_type_t<T>, Args&&... as) {
+        __emplace<T>(FWD(as)...);
+    }
+
+    template<class T, class U, class... Args, class VT = decay_t<T>>
+    requires is_copy_constructible_v<VT> && is_constructible_v<VT, initializer_list<U>&, Args...>
+    explicit any(in_place_type_t<T>, initializer_list<U> il, Args&&... as) {
+        __emplace<T>(il, FWD(as)...);
+    }
+
+    ~any() { reset(); }
+
+    // [any.assign], assignments
+    any& operator=(any const& rhs) {
+        any tmp(rhs);
+        *this = std::move(tmp);
+        return *this;
+    }
+
+    any& operator=(any&& rhs) noexcept {
+        if (this != &rhs) {
+            reset();
+            rhs.vtable->move(buffer, rhs.buffer);
+            vtable = rhs.vtable;
+            rhs.reset();
+        }
+        return *this;
+    }
+
+    template<class T> requires(!same_as<decay_t<T>, any>) && is_copy_constructible_v<decay_t<T>>
+    any& operator=(T&& rhs) {
+        any tmp(FWD(rhs));
+        reset();
+        *this = std::move(tmp);
+        return *this;
+    }
+
+    // [any.modifiers], modifiers
+    template<class T, class... Args>
+    requires is_copy_constructible_v<decay_t<T>> && is_constructible_v<decay_t<T>, Args...>
+    decay_t<T>& emplace(Args&&... as) {
+        return __emplace<T>(FWD(as)...);
+    }
+
+    template<class T, class U, class... Args>
+    requires is_copy_constructible_v<decay_t<T>>
+          && is_constructible_v<decay_t<T>, initializer_list<U>&, Args...>
+    decay_t<T>& emplace(initializer_list<U> il, Args&&... as) {
+        return __emplace<T>(il, FWD(as)...);
+    }
+
+    template<class T> decay_t<T>& __emplace(auto&&... as) {
+        reset();
+        using S = stored_t<decay_t<T>>;
+        static_assert(sizeof(S) <= sbo_size && alignof(S) <= alignof(max_align_t));
+        auto p = ::new ((void*)buffer) S(__empty{}, FWD(as)...);
+        vtable = &S::vtable;
+        return p->get();
+    }
+
+    void reset() noexcept {
+        vtable->dtor(buffer);
+        vtable = &empty_vtable;
+    }
+
+    void swap(any& rhs) noexcept {
+        if (this == &rhs) return;
+        alignas(max_align_t) byte tmp[sbo_size];
+        vtable->move(tmp, buffer);
+        auto vtmp = vtable;
+        reset();
+
+        rhs.vtable->move(buffer, rhs.buffer);
+        vtable = rhs.vtable;
+        rhs.reset();
+
+        vtmp->move(rhs.buffer, tmp);
+        rhs.vtable = vtmp;
+        vtmp->dtor(tmp);
+    }
+
+    // [any.observers], observers
+    bool has_value() const noexcept { return vtable != &empty_vtable; }
+    type_info const& type() const noexcept { return *vtable->type; }
+
+    template<class T> friend T const* any_cast(any const*) noexcept;
+
+private:
+    struct vtable_t {
+        void (*dtor)(void*) noexcept;
+        void (*copy)(void* tgt, void const* src);
+        void (*move)(void* tgt, void* src) noexcept;
+        type_info const* type;
+        void const* (*get_ptr)(void const*) noexcept;
+    };
+    static constexpr vtable_t empty_vtable = {
+        .dtor    = [](void*) noexcept {},
+        .copy    = [](void*, void const*) noexcept {},
+        .move    = [](void*, void*) noexcept {},
+        .type    = &typeid(void),
+        .get_ptr = [](void const*) noexcept -> void const* { return nullptr; }
+    };
+    static constexpr size_t sbo_size = sizeof(void*);
+
+    alignas(max_align_t) byte buffer[sbo_size];
+    vtable_t const* vtable = &empty_vtable;
+
+    template<class T> struct stored_t {
+        unique_ptr<T> ptr;
+
+        stored_t(unique_ptr<T> p) noexcept: ptr(std::move(p)) {}
+        explicit stored_t(__empty, auto&&... as): ptr(std::make_unique<T>(FWD(as)...)) {}
+
+        T& get() noexcept { return *ptr; }
+
+        static constexpr vtable_t vtable{
+            .dtor =
+                [](void* ptr) noexcept { std::launder(static_cast<stored_t*>(ptr))->~stored_t(); },
+            .copy =
+                [](void* tgt, void const* src) {
+                    ::new (tgt) stored_t(
+                        std::make_unique<T>(*std::launder(static_cast<stored_t const*>(src))->ptr)
+                    );
+                },
+            .move =
+                [](void* tgt, void* src) noexcept {
+                    ::new (tgt) stored_t(std::move(*std::launder(static_cast<stored_t*>(src))));
+                },
+            .type    = &typeid(T),
+            .get_ptr = [](void const* src) noexcept -> void const* {
+                return std::launder(static_cast<stored_t const*>(src))->ptr.get();
+            }
+        };
+    };
+
+    template<class T> requires(alignof(T) <= alignof(max_align_t) && sizeof(T) <= sbo_size)
+                           && is_nothrow_move_constructible_v<T> struct stored_t<T> {
+        T obj;
+
+        stored_t(__empty, auto&&... as): obj(FWD(as)...) {}
+        T& get() noexcept { return obj; }
+
+        static constexpr vtable_t vtable{
+            .dtor =
+                [](void* ptr) noexcept { std::launder(static_cast<stored_t*>(ptr))->~stored_t(); },
+            .copy = [](
+                        void* tgt, void const* src
+                    ) { ::new (tgt) stored_t(*std::launder(static_cast<stored_t const*>(src))); },
+            .move =
+                [](void* tgt, void* src) noexcept {
+                    ::new (tgt) stored_t(std::move(*std::launder(static_cast<stored_t*>(src))));
+                },
+            .type    = &typeid(T),
+            .get_ptr = [](void const* src) noexcept -> void const* {
+                return std::addressof(std::launder(static_cast<stored_t const*>(src))->obj);
+            }
+        };
+    };
+};
+
+inline void swap(any& x, any& y) noexcept {
+    x.swap(y);
+}
+
+template<class T, class... As>
+any make_any(As&&... as) requires requires { any(in_place_type<T>, FWD(as)...); } {
+    return any(in_place_type<T>, FWD(as)...);
+}
+template<class T, class E, class... As>
+any make_any(initializer_list<E> il, As&&... as)
+    requires requires { any(in_place_type<T>, il, FWD(as)...); } {
+    return any(in_place_type<T>, il, FWD(as)...);
+}
+
+template<class T> T const* any_cast(any const* op) noexcept {
+    static_assert(!is_void_v<T>);
+    if (!op) return nullptr;
+    if (typeid(T) != op->type()) return nullptr;
+    return static_cast<T const*>(op->vtable->get_ptr(op->buffer));
+}
+
+template<class T> T* any_cast(any* op) noexcept {
+    return const_cast<T*>(any_cast<T>(const_cast<any const*>(op)));
+}
+
+struct bad_any_cast: bad_cast {
+    char const* what() const noexcept override { return "bad_any_cast"; }
+};
+
+#if _STD_HAS_EH
+template<class T> T any_cast(any const& operand) {
+    using U = remove_cvref_t<T>;
+    static_assert(is_constructible_v<T, U const&>);
+    auto p = any_cast<U>(&operand);
+    if (p) return static_cast<T>(*p);
+    _THROW(bad_any_cast());
+}
+template<class T> T any_cast(any& operand) {
+    using U = remove_cvref_t<T>;
+    static_assert(is_constructible_v<T, U&>);
+    auto p = any_cast<U>(&operand);
+    if (p) return static_cast<T>(*p);
+    _THROW(bad_any_cast());
+}
+template<class T> T any_cast(any&& operand) {
+    using U = remove_cvref_t<T>;
+    static_assert(is_constructible_v<T, U>);
+    auto p = any_cast<U>(&operand);
+    if (p) return static_cast<T>(std::move(*p));
+    _THROW(bad_any_cast());
+}
+#else
+template<class T> T any_cast(any const& operand) = _DELETE_NO_EXCEPTIONS;
+template<class T> T any_cast(any& operand)       = _DELETE_NO_EXCEPTIONS;
+template<class T> T any_cast(any&& operand)      = _DELETE_NO_EXCEPTIONS;
+#endif
+
+}  // namespace std
